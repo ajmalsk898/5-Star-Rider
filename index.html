@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>5 Star Express — Rider Studio</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <link rel="stylesheet" href="css/rider.css?v=29">
+    <script type="importmap">
+    {
+        "imports": {
+            "./js/core.js": "./js/core.js?v=29",
+            "./js/tasks.js": "./js/tasks.js?v=29"
+        }
+    }
+    </script>
+</head>
+<body id="appMainBody" class="bg-[#090D16] text-slate-200 font-sans pb-28 min-h-screen selection:bg-purple-500">
+
+    <!-- 🔒 AUTH GATEKEEPER OVERLAY -->
+    <div id="authGatekeeperOverlay" class="fixed inset-0 bg-[#090D16] z-50 flex items-center justify-center p-4">
+        <div class="bg-[#0F1524] border border-slate-800 p-6 rounded-2xl max-w-sm w-full space-y-5 shadow-2xl">
+            <div class="text-center">
+                <div class="w-14 h-14 bg-purple-600/10 border-2 border-purple-500/20 rounded-2xl flex items-center justify-center mx-auto mb-3 text-purple-400 text-2xl">
+                    <i class="fa-solid fa-shield-halved animate-pulse"></i>
+                </div>
+                <h2 id="authPortalTitle" class="text-base font-black text-white uppercase tracking-wider" data-i18n="auth_title">Rider Verification Portal</h2>
+                <p id="authPortalDesc" class="text-[10px] text-slate-400 mt-1 font-sans" data-i18n="auth_desc">Login with your registered Mobile Number or Rider ID & password</p>
+            </div>
+
+            <div id="standardLoginFormFields" class="space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_phone_id">Mobile Number / Rider ID</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-phone absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="text" id="authGatewayPhone" data-i18n-placeholder="ph_phone_id" placeholder="Enter Registered Phone or Rider ID" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-xs text-white outline-none focus:border-purple-500 transition">
+                    </div>
+                </div>
+
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_password">Access Password</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-lock absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="password" id="authGatewayPassword" placeholder="••••••••" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-xs text-white outline-none focus:border-purple-500 transition">
+                    </div>
+                </div>
+            </div>
+
+            <div id="mpinSetupFormFields" class="hidden space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_setup_mpin">Set 4-Digit Quick mPIN</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-key absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="password" id="setupMpinInput" maxlength="4" oninput="this.value=this.value.replace(/[^0-9]/g,'')" placeholder="••••" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-center text-lg text-white outline-none focus:border-purple-500 transition tracking-widest">
+                    </div>
+                </div>
+            </div>
+
+            <div id="mpinLoginFormFields" class="hidden space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_enter_mpin">Enter Quick Access mPIN</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-key absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="password" id="loginMpinInput" maxlength="4" oninput="this.value=this.value.replace(/[^0-9]/g,'')" placeholder="••••" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-center text-lg text-white outline-none focus:border-purple-500 transition tracking-widest">
+                    </div>
+                </div>
+                <div class="text-center">
+                    <button type="button" onclick="switchToStandardLogin()" class="text-[10px] text-purple-400 underline cursor-pointer" data-i18n="btn_login_pass_instead">Login with Password Instead</button>
+                </div>
+            </div>
+
+            <button id="authGatewaySubmitBtn" onclick="executeRiderSessionAuthentication()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-3 rounded-xl text-xs uppercase tracking-wider transition shadow-lg shadow-purple-950/50 cursor-pointer" data-i18n="btn_verify_mount">Verify & Mount Panel</button>
+        </div>
+    </div>
+
+    <!-- 🛠️ SERVER MAINTENANCE MODE OVERLAY -->
+    <div id="riderMaintenanceOverlay" class="hidden fixed inset-0 bg-slate-950/95 z-[99999] flex items-center justify-center p-6">
+        <div class="w-full max-w-sm bg-[#111827] border border-purple-500/30 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+            <div class="w-16 h-16 mx-auto rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-400 flex items-center justify-center text-3xl">
+                <i class="fa-solid fa-screwdriver-wrench"></i>
+            </div>
+            <h2 class="text-lg font-black text-white tracking-tight" data-i18n="maint_title">Server Maintenance</h2>
+            <p id="riderMaintenanceMsg" class="text-xs text-slate-300 leading-relaxed">We are upgrading 5 Star Bazaar servers. Please check back shortly.</p>
+            <button type="button" onclick="refreshRiderAppControlOnDemand()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-black text-xs py-3 rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> <span data-i18n="maint_retry">Retry Connection</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 🛵 MAIN RIDER CORE PANEL APP -->
+    <div id="riderCorePanelApp" class="hidden">
+
+        <div id="riderTopHudHeaderBar" class="bg-[#0F1524] px-4 py-3 sticky top-0 z-40 border-b border-slate-800 shadow-xl flex justify-between items-center">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 bg-purple-600/20 border border-purple-500/30 rounded-xl flex items-center justify-center">
+                    <i class="fa-solid fa-motorcycle text-purple-400 text-lg"></i>
+                </div>
+                <div>
+                    <h1 id="hudActiveAgentName" class="text-sm font-black text-white uppercase tracking-wider">Rider Agent</h1>
+                    <button id="dutyShiftStatusToggleBtn" onclick="toggleRiderDutyShiftStatus()" class="text-[10px] font-mono font-bold flex items-center gap-1 text-emerald-400 cursor-pointer">
+                        <span id="dutyShiftDot" class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> <span id="dutyShiftText" data-i18n="duty_on">ON DUTY (Active)</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+                <button type="button" onclick="window.initRiderPushNotifications(true)" title="Push Job Alerts" class="w-7 h-7 bg-slate-800 border border-slate-700 rounded-lg flex items-center justify-center cursor-pointer">
+                    <i id="hudRiderPushBellIcon" class="fa-regular fa-bell-slash text-slate-500 text-xs"></i>
+                </button>
+                <button type="button" onclick="toggleHighContrastDisplayMode()" title="Contrast Mode" class="w-7 h-7 bg-slate-800 border border-slate-700 text-amber-400 rounded-lg flex items-center justify-center text-xs cursor-pointer">
+                    <i class="fa-solid fa-sun"></i>
+                </button>
+                <span id="hudActiveAgentId" class="text-[9px] font-mono font-bold bg-[#172033] border border-slate-700 px-2 py-1 rounded-xl text-purple-400 max-w-[95px] truncate">ID: N/A</span>
+            </div>
+        </div>
+
+        <div id="riderStatsPerformanceBoard" class="p-4 pb-0">
+            <div class="bg-gradient-to-br from-[#111625] to-[#161129] border border-slate-800 rounded-2xl p-4 shadow-xl">
+                <div class="flex justify-between items-center mb-2">
+                    <h3 class="text-[11px] font-black text-slate-400 uppercase tracking-wider"><i class="fa-solid fa-chart-pie text-purple-400 mr-1"></i> <span data-i18n="perf_board_title">Today's Performance Board</span></h3>
+                    <span id="boardLiveClock" class="text-[9px] font-mono font-bold bg-slate-950 text-purple-400 px-2 py-0.5 rounded-md border border-slate-800">Live Tracker</span>
+                </div>
+
+                <div class="space-y-1 mb-2">
+                    <div class="flex justify-between text-[10px] font-bold text-slate-300">
+                        <span data-i18n="daily_target_lbl">Daily Target Progress</span>
+                        <span id="boardProgressPercent" class="text-emerald-400 font-mono">0%</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full border border-slate-900 overflow-hidden">
+                        <div id="boardProgressBar" class="bg-gradient-to-r from-purple-500 to-emerald-400 h-full w-0 transition-all duration-500 rounded-full"></div>
+                    </div>
+                </div>
+
+                <div id="dailyIncentiveBannerBox" class="bg-purple-950/40 border border-purple-900/50 p-1.5 rounded-xl mb-3 text-[9px] font-mono text-purple-300 text-center flex items-center justify-between px-3">
+                    <span>🎁 <strong>Daily Incentive:</strong> 15 Deliveries</span>
+                    <span id="incentiveStatusBadge" class="text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">₹50 Bonus Lock</span>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-slate-950/40 border border-slate-900 rounded-xl p-2">
+                        <p class="text-[8px] text-slate-500 uppercase font-bold" data-i18n="stat_assigned">Assigned</p>
+                        <h4 id="boardStatAssigned" class="text-sm font-mono font-black text-slate-200 mt-0.5">0</h4>
+                    </div>
+                    <div class="bg-slate-950/40 border border-slate-900 rounded-xl p-2">
+                        <p class="text-[8px] text-slate-500 uppercase font-bold" data-i18n="stat_in_transit">In Transit</p>
+                        <h4 id="boardStatTransit" class="text-sm font-mono font-black text-amber-400 mt-0.5">0</h4>
+                    </div>
+                    <div class="bg-emerald-950/10 border border-emerald-900/20 rounded-xl p-2">
+                        <p class="text-[8px] text-emerald-500 uppercase font-bold" data-i18n="stat_successful">Successful</p>
+                        <h4 id="boardStatDelivered" class="text-sm font-mono font-black text-emerald-400 mt-0.5">0</h4>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <main class="p-4" id="riderMainContainer">
+
+            <!-- 📋 TASK LIST VIEW -->
+            <div id="tasksView" class="rider-screen space-y-4">
+                <div class="flex justify-between items-center pl-1 gap-2">
+                    <h2 class="text-xs font-black text-amber-400 uppercase tracking-wider truncate"><i class="fa-solid fa-bell animate-pulse mr-1"></i> <span data-i18n="hdr_task_queue">Assigned Task Queue</span></h2>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="openBarcodeScannerModal('PICKUP')" class="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-qrcode"></i> <span data-i18n="btn_scan_pickup">Scan Pickup</span>
+                        </button>
+                        <button onclick="openBarcodeScannerModal('DELIVERY')" class="bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-camera"></i> <span data-i18n="btn_scan_delivery">Scan Delivery</span>
+                        </button>
+                        <button onclick="switchRiderPanelScreen('history', null)" class="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-clock-rotate-left text-[9px]"></i>
+                        </button>
+                    </div>
+                </div>
+                <div id="assignedJobsContainer" class="space-y-4"></div>
+            </div>
+
+            <!-- 🚚 ACTIVE JOB VIEW -->
+            <div id="activeJobView" class="rider-screen hidden space-y-4">
+                <h2 class="text-xs font-black text-purple-400 uppercase tracking-wider pl-1"><i class="fa-solid fa-route mr-1"></i> <span data-i18n="hdr_active_jobs">Active Shipments In Transit</span></h2>
+                <div id="activeHandoverContainer" class="space-y-4"></div>
+            </div>
+
+            <!-- 🏪 SELLERS LOAD VIEW -->
+            <div id="sellersView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-amber-400 uppercase tracking-wider"><i class="fa-solid fa-store mr-1"></i> <span data-i18n="hdr_sellers_load">Store Inventory Load Charts</span></h2>
+                    <span class="text-[9px] font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-500">Logistics Hub</span>
+                </div>
+                <div id="sellerLoadMetricsContainer" class="space-y-3"></div>
+            </div>
+
+            <!-- 💰 WALLET VIEW -->
+            <div id="walletView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-emerald-400 uppercase tracking-wider"><i class="fa-solid fa-wallet mr-1"></i> <span data-i18n="hdr_wallet">Secure Finance Wallet</span></h2>
+                </div>
+
+                <div class="bg-gradient-to-br from-[#111827] to-[#25133B] border border-purple-500/30 rounded-2xl p-4 shadow-xl">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-[9px] uppercase tracking-wider text-purple-300 font-bold" data-i18n="lbl_net_earnings">Rider Net Earnings</p>
+                            <h3 id="walletRiderEarning" class="text-xl font-black text-emerald-400 font-mono mt-0.5">₹0.00</h3>
+                            <p id="payoutRateDisplay" class="text-[9px] text-slate-400 mt-1 font-mono">Weight Slab Active Rates Applied</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-[8px] text-slate-500 uppercase" data-i18n="lbl_cod_hand">Cash Collected (COD)</p>
+                            <h4 id="walletRiderCashInHand" class="text-sm font-bold text-amber-400 font-mono">₹0.00</h4>
+                            <button onclick="requestCashHandoverToAdmin()" class="mt-1 text-[8px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded transition hover:bg-amber-500/30 cursor-pointer" data-i18n="btn_admin_handover">Admin Handover</button>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 bg-slate-950/60 p-3 rounded-xl border border-slate-900 space-y-2.5 text-xs">
+                        <div class="flex justify-between items-center border-b border-slate-900 pb-1.5">
+                            <span class="text-[10px] font-bold text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-money-bill-transfer"></i> <span data-i18n="lbl_payout_router">Local Payout Router</span></span>
+                            <select id="riderPayoutMethodSelector" onchange="toggleRiderPayoutInputsLayout(this.value)" class="bg-[#172033] border border-slate-700 text-[9px] font-bold text-slate-300 p-0.5 rounded outline-none cursor-pointer">
+                                <option value="UPI">BHIM / UPI Pay</option>
+                                <option value="BANK">Bank Account Wire</option>
+                            </select>
+                        </div>
+
+                        <input type="number" id="payoutRiderAmount" placeholder="Amount to settle (₹)" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-white outline-none">
+
+                        <div id="riderUpiFormWrapper">
+                            <input type="text" id="payoutRiderUpiId" placeholder="Enter UPI Virtual ID" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-sky-400 outline-none">
+                        </div>
+
+                        <div id="riderBankFormWrapper" class="hidden space-y-2">
+                            <input type="text" id="payoutRiderBankHolder" placeholder="Account Holder Legal Name" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 text-white outline-none">
+                            <div class="grid grid-cols-2 gap-2">
+                                <input type="text" id="payoutRiderBankAcc" placeholder="Account Number" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-emerald-400 outline-none">
+                                <input type="text" id="payoutRiderBankIfsc" placeholder="IFSC Routing Code" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-amber-400 uppercase outline-none">
+                            </div>
+                            <input type="text" id="payoutRiderBankName" placeholder="Bank Identity / Branch Location" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 text-white outline-none">
+                        </div>
+
+                        <button onclick="executeRiderWithdrawalDispatchPipeline()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 rounded-lg text-[11px] uppercase transition shadow-md cursor-pointer" data-i18n="btn_dispatch_payout">Dispatch Settlement Req</button>
+                    </div>
+                </div>
+
+                <div class="w-full mt-2">
+                    <button onclick="switchRiderPanelScreen('withdrawHistory', null)" class="w-full p-3.5 bg-[#0F1524] hover:bg-[#151c33] border border-slate-800 text-purple-400 hover:text-purple-300 rounded-xl flex items-center justify-between text-xs font-black uppercase tracking-wider transition-all shadow-md cursor-pointer">
+                        <span><i class="fa-solid fa-receipt mr-1"></i> <span data-i18n="btn_withdraw_ledger">Withdrawal History Logs Ledger</span></span>
+                        <div class="flex items-center gap-1 text-[10px] text-slate-400 font-mono font-medium lowercase">
+                            expand <i class="fa-solid fa-expand text-[9px] text-purple-400 ml-0.5"></i>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 👤 PROFILE, PUSH ALERTS & 3-LANGUAGE SWITCHER VIEW -->
+            <div id="profileView" class="rider-screen hidden space-y-3.5">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-id-card-clip mr-1"></i> <span data-i18n="hdr_profile">Agent Profile Console</span></h2>
+                    <span class="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse border border-emerald-400/40"></span>
+                </div>
+
+                <div class="bg-[#0F1524] border border-slate-800 p-5 rounded-2xl text-center space-y-4 shadow-xl">
+                    <div class="relative w-18 h-18 mx-auto">
+                        <div class="w-18 h-18 bg-purple-600/10 border-2 border-purple-500/30 rounded-full flex items-center justify-center text-purple-400 text-3xl">
+                            <i class="fa-solid fa-user-gear"></i>
+                        </div>
+                        <span class="absolute bottom-0 right-1 w-4 h-4 bg-emerald-500 border-2 border-[#0F1524] rounded-full"></span>
+                    </div>
+
+                    <div>
+                        <h3 id="profileNodeName" class="text-base font-black text-white">Loading Agent...</h3>
+                        <p id="profileNodeId" class="text-[10px] font-mono text-purple-400 mt-0.5">ID: N/A</p>
+                    </div>
+
+                    <div class="text-left text-xs font-mono text-slate-400 space-y-2.5 bg-slate-950/50 p-4 rounded-xl border border-slate-900">
+                        <p class="flex justify-between border-b border-slate-900/60 pb-1.5"><span><i class="fa-solid fa-phone text-slate-600 mr-2"></i><span data-i18n="lbl_contact">Contact</span></span> <span id="profileNodePhone" class="text-slate-200">N/A</span></p>
+                        <p class="flex justify-between border-b border-slate-900/60 pb-1.5"><span><i class="fa-solid fa-truck text-slate-600 mr-2"></i><span data-i18n="lbl_vehicle">Vehicle</span></span> <span id="profileNodeVehicle" class="text-slate-200">N/A</span></p>
+                        <p class="flex flex-col gap-1"><span><i class="fa-solid fa-map-pin text-slate-600 mr-2"></i><span data-i18n="lbl_address">Base Address</span></span> <span id="profileNodeAddress" class="text-slate-300 font-sans text-[11px] bg-slate-900/40 p-1.5 rounded mt-0.5">N/A</span></p>
+                    </div>
+                </div>
+
+                <!-- 🔔 BACKGROUND JOB PUSH ALERTS CARD -->
+                <div class="bg-[#0F1524] border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl">
+                    <div class="flex items-start gap-3 min-w-0 text-left">
+                        <div class="text-purple-400 text-lg w-5 text-center pt-0.5"><i class="fa-solid fa-bell"></i></div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-xs font-black text-white" data-i18n="push_title">Background Job Push Alerts</span>
+                                <span id="riderPushStatusBadge" class="text-[9px] font-black px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700" data-i18n="push_off">OFF</span>
+                            </div>
+                            <p class="text-[10px] text-slate-400 mt-0.5 leading-snug" data-i18n="push_sub">Get instant New & Tatkal delivery alerts even when phone is locked</p>
+                        </div>
+                    </div>
+                    <button type="button" id="btnEnableRiderPush" onclick="window.initRiderPushNotifications(true)" class="shrink-0 bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-xl text-[10px] font-black cursor-pointer transition shadow" data-i18n="btn_enable_push">Enable Alerts</button>
+                </div>
+
+                <!-- 🌐 3-LANGUAGE SWITCHER CARD -->
+                <div class="bg-[#0F1524] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+                    <div onclick="document.getElementById('riderLangCollapseBox').classList.toggle('hidden'); document.getElementById('riderLangArrowIcon').classList.toggle('rotate-180');" class="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-all">
+                        <div class="flex items-center gap-3">
+                            <div class="text-purple-400 text-lg w-5 text-center"><i class="fa-solid fa-language"></i></div>
+                            <span class="text-xs font-black text-white" data-i18n="lbl_language_card">App Language / ভাষা পরিবর্তন</span>
+                        </div>
+                        <i id="riderLangArrowIcon" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200"></i>
+                    </div>
+                    <div id="riderLangCollapseBox" class="hidden p-3.5 bg-slate-950/60 border-t border-slate-800 flex gap-2.5">
+                        <button type="button" onclick="changeRiderLanguage('en')" id="btnRiderLangEn" class="flex-1 py-2 rounded-lg text-xs font-black border border-purple-500/60 bg-purple-500/20 text-purple-300 cursor-pointer text-center transition">English</button>
+                        <button type="button" onclick="changeRiderLanguage('bn')" id="btnRiderLangBn" class="flex-1 py-2 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer text-center transition">বাংলা</button>
+                        <button type="button" onclick="changeRiderLanguage('hi')" id="btnRiderLangHi" class="flex-1 py-2 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer text-center transition">हिंदी</button>
+                    </div>
+                </div>
+
+                <button onclick="executeRiderSessionTermination()" class="w-full bg-red-950/30 border border-red-900/40 text-red-400 font-black py-3 rounded-xl text-xs uppercase tracking-wider hover:bg-red-900/20 transition cursor-pointer flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-power-off text-[11px]"></i> <span data-i18n="btn_logout">Log Out Shift</span>
+                </button>
+            </div>
+
+            <!-- 📜 HISTORY VIEWS -->
+            <div id="historyView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-clock-rotate-left mr-1"></i> <span data-i18n="hdr_history">Lifetime History Ledger</span></h2>
+                    <button onclick="switchRiderPanelScreen('tasks', null)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer" data-i18n="btn_back_hub">Back to Hub</button>
+                </div>
+                <div id="homeScreenDeliveryHistoryLogs" class="space-y-2.5"></div>
+            </div>
+
+            <div id="withdrawHistoryView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-emerald-400 uppercase tracking-wider"><i class="fa-solid fa-money-bill-transfer mr-1"></i> <span data-i18n="hdr_payout_history">Payout & Handover History Logs</span></h2>
+                    <button onclick="switchRiderPanelScreen('wallet', null)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer" data-i18n="btn_back_wallet">Back to Wallet</button>
+                </div>
+                <div id="riderPayoutHistoryLogs" class="space-y-2.5"></div>
+            </div>
+
+        </main>
+
+        <!-- 🔒 PHONEPE WEBHOOK-VERIFIED ON-SPOT COD QR MODAL (ZERO MANUAL OVERRIDE!) -->
+        <div id="dynamicUpiQrModalOverlay" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[200] flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-sky-500/40 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl text-center relative">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                    <h4 class="text-xs font-black text-sky-400 uppercase tracking-wider"><i class="fa-solid fa-shield-halved mr-1"></i> <span data-i18n="qr_modal_title">PhonePe Verified On-Spot Pay</span></h4>
+                    <button type="button" onclick="closeDynamicUpiQrModal()" class="text-slate-400 hover:text-white text-sm cursor-pointer">✕</button>
+                </div>
+
+                <!-- QR Viewport (Shown while awaiting PhonePe Webhook) -->
+                <div id="phonePeQrViewportWrap" class="space-y-3">
+                    <div class="bg-white p-3 rounded-2xl w-52 h-52 mx-auto flex items-center justify-center shadow-inner border-2 border-sky-400 relative">
+                        <div id="phonePeQrLoadingSpinner" class="text-slate-500 flex flex-col items-center gap-2">
+                            <i class="fa-solid fa-spinner fa-spin text-2xl text-sky-600"></i>
+                            <span class="text-[10px] font-bold">Generating PhonePe QR...</span>
+                        </div>
+                        <img id="generatedUpiQrImg" src="" alt="PhonePe Payment QR" class="hidden w-full h-full object-contain">
+                    </div>
+
+                    <div class="font-mono space-y-1">
+                        <p class="text-[10px] text-slate-400 leading-snug" data-i18n="qr_scan_hint">Customer scans QR or taps WhatsApp link to pay via PhonePe / UPI</p>
+                        <h3 id="qrModalAmountDisplay" class="text-xl font-black text-emerald-400">₹0.00</h3>
+                        <p id="qrModalTargetUpiDisplay" class="text-[9px] text-sky-300 bg-slate-950 p-1.5 rounded border border-slate-800">Official PhonePe Gateway</p>
+                    </div>
+                </div>
+
+                <!-- 🟢 INSTANT PHONEPE WEBHOOK VERIFIED SUCCESS CARD -->
+                <div id="phonePeQrSuccessBanner" class="hidden bg-emerald-950/60 border-2 border-emerald-500/60 rounded-2xl p-5 space-y-2.5 shadow-xl">
+                    <div class="w-16 h-16 bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 rounded-full flex items-center justify-center mx-auto text-3xl">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                    <h3 class="text-base font-black text-emerald-400 tracking-wide uppercase" data-i18n="qr_success_title">PAYMENT SUCCESSFUL!</h3>
+                    <p id="phonePeSuccessAmtText" class="text-2xl font-mono font-black text-white">₹0.00</p>
+                    <p class="text-[10px] text-emerald-300 font-bold" data-i18n="qr_success_sub">Verified directly by PhonePe Webhook / Gateway</p>
+                    <p id="phonePeSuccessTxnText" class="text-[10px] font-mono text-slate-300 bg-slate-950/70 py-1 px-2 rounded border border-emerald-500/30">Txn ID: ---</p>
+                </div>
+
+                <!-- Live PhonePe Webhook Status Bar -->
+                <div id="upiPayLiveStatusTracker" class="text-[11px] font-mono py-1.5 px-2 bg-slate-950/70 rounded-xl border border-slate-800">
+                    <span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin"></i> Waiting for PhonePe Webhook...</span>
+                </div>
+
+                <!-- Controls (NO Manual Override Button — Only Real PhonePe Status Check & Share Link) -->
+                <div class="pt-2 border-t border-slate-800 space-y-2">
+                    <button type="button" id="btnProceedOtpAfterPhonePe" onclick="proceedToOtpFromPhonePeModal()" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-lg cursor-pointer transition" data-i18n="qr_proceed_otp">Proceed to Deliver OTP</button>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="btnSharePhonePeLink" onclick="sharePhonePePaymentLinkWhatsApp()" class="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1 transition">
+                            <i class="fa-brands fa-whatsapp text-sm"></i> <span data-i18n="qr_share_wa">Share Link</span>
+                        </button>
+                        <button type="button" id="btnRecheckPhonePeStatus" onclick="recheckPhonePeCodStatusNow(false)" class="bg-sky-600 hover:bg-sky-700 text-white font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1 transition shadow">
+                            <i class="fa-solid fa-rotate"></i> <span data-i18n="qr_recheck_btn">Check PhonePe Status</span>
+                        </button>
+                    </div>
+
+                    <button type="button" onclick="closeDynamicUpiQrModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer transition" data-i18n="qr_close">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 📷 CAMERA LIVE BARCODE & QR SCANNER MODAL -->
+        <div id="barcodeScannerModalOverlay" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-amber-500/40 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl text-center">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                    <h4 class="text-xs font-black text-amber-400 uppercase tracking-wider"><i class="fa-solid fa-camera mr-1"></i> Live Camera Pickup Scanner</h4>
+                    <button type="button" onclick="closeBarcodeScannerModal()" class="text-slate-400 hover:text-white text-sm cursor-pointer">✕</button>
+                </div>
+
+                <div class="bg-slate-950 border-2 border-dashed border-amber-500/50 rounded-2xl p-3 space-y-3 overflow-hidden">
+                    <div id="interactiveCameraScannerView" class="w-full h-48 bg-slate-900 rounded-xl overflow-hidden flex flex-col items-center justify-center relative gap-2">
+                        <button id="startLiveCameraFeedBtn" onclick="triggerInteractiveCameraScanner()" class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-2 rounded-xl text-xs font-bold transition hover:bg-amber-500/30 flex items-center gap-1.5 cursor-pointer shadow">
+                            <i class="fa-solid fa-camera text-sm"></i> 📷 Open Camera Scanner
+                        </button>
+                        <span id="cameraFeedLoadingText" class="text-[10px] text-slate-500 hidden animate-pulse"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Starting Camera Feed...</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400">পার্সেলের উপরে থাকা কিউআর/বারকোড ক্যামেরায় ধরুন বা ম্যানুয়াল টাইপ করুন</p>
+                    <input type="text" id="manualScanOrderInput" placeholder="ENTER ORDER ID (E.G., BZR-123456)" class="w-full bg-[#172033] border border-slate-700 rounded-xl p-2.5 text-center font-mono text-xs text-amber-400 outline-none uppercase font-bold">
+                </div>
+
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeBarcodeScannerModal()" class="flex-1 bg-slate-800 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer" data-i18n="btn_cancel">Cancel</button>
+                    <button type="button" id="btnSubmitScannedOrderAction" onclick="submitScannedParcelPickupStatus()" class="flex-1 bg-amber-500 text-slate-950 font-black py-2 rounded-xl text-xs shadow-lg cursor-pointer">Confirm Pickup</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 🎯 SCANNED ORDER DETAILS POPUP MODAL -->
+        <div id="scannedOrderDetailsModalOverlay" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div id="scannedOrderCardContent" class="w-full max-w-sm"></div>
+        </div>
+
+        <!-- 🔐 SECURE HANDOVER OTP MODAL -->
+        <div id="otpValidationOverlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-purple-500/30 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl">
+                <div class="text-center">
+                    <div class="w-11 h-11 bg-purple-600/10 rounded-full flex items-center justify-center mx-auto mb-2 text-purple-400 text-base border border-purple-500/20"><i class="fa-solid fa-shield-halved"></i></div>
+                    <h4 class="text-xs font-black text-white uppercase tracking-wider" data-i18n="otp_title">Secure Handover Verification</h4>
+                    <p class="text-[10px] text-slate-400 mt-1" data-i18n="otp_sub">Enter Customer's 4-Digit Security OTP</p>
+                </div>
+                <input type="number" id="secureOtpInput" placeholder="Enter OTP" class="w-full bg-[#1A2333] border border-slate-700 rounded-xl p-2.5 text-center text-xl font-mono text-emerald-400 font-bold tracking-widest outline-none">
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeSecureOtpModal()" class="flex-1 bg-slate-800 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer" data-i18n="btn_cancel">Cancel</button>
+                    <button type="button" onclick="executeFinalSecureDeliverySubmit()" class="flex-1 bg-purple-600 text-white font-black py-2 rounded-xl text-xs shadow-lg cursor-pointer" data-i18n="btn_verify_dispatch">Verify & Complete</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ⚠️ FAILED DELIVERY REASON MODAL -->
+        <div id="failedDeliveryReasonOverlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-red-500/30 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl">
+                <div class="text-center">
+                    <div class="w-11 h-11 bg-red-600/10 rounded-full flex items-center justify-center mx-auto mb-2 text-red-400 text-base border border-red-500/20"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <h4 class="text-xs font-black text-white uppercase tracking-wider" data-i18n="fail_title">Delivery Failure Breakup</h4>
+                    <p class="text-[10px] text-slate-400 mt-1" data-i18n="fail_sub">Select the exact reason for delivery failure</p>
+                </div>
+                <div class="space-y-2">
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Customer Not Picking Up Call" class="accent-red-500" onclick="toggleRescheduleDateInputBox(false)" checked>
+                        <span>Customer Not Picking Up Call / No Answer</span>
+                    </label>
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Customer Refused Package" class="accent-red-500" onclick="toggleRescheduleDateInputBox(false)">
+                        <span>Customer Refused to Accept Package</span>
+                    </label>
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Wrong or Incomplete Address" class="accent-red-500" onclick="toggleRescheduleDateInputBox(false)">
+                        <span>Wrong Address / Customer Not at Location</span>
+                    </label>
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Reschedule Requested" class="accent-red-500" onclick="toggleRescheduleDateInputBox(true)">
+                        <span>Customer Requested Reschedule Date</span>
+                    </label>
+                </div>
+
+                <div id="rescheduleDateInputWrapper" class="hidden space-y-1 pt-1">
+                    <label class="text-[9px] uppercase tracking-wider font-bold text-amber-400 pl-1">Select Preferred Delivery Date</label>
+                    <input type="date" id="rescheduledTargetDateInput" class="w-full bg-[#172033] border border-amber-500/40 rounded-xl p-2 text-xs font-mono text-white outline-none">
+                </div>
+
+                <div class="flex gap-2 pt-1">
+                    <button type="button" onclick="closeFailedDeliveryReasonModal()" class="flex-1 bg-slate-800 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer" data-i18n="btn_cancel">Cancel</button>
+                    <button type="button" onclick="executeFinalFailedDeliveryStatusSubmit()" class="flex-1 bg-red-600 text-white font-black py-2 rounded-xl text-xs shadow-lg cursor-pointer" data-i18n="btn_submit_issue">Submit Issue</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM NAVIGATION BAR -->
+        <div class="fixed bottom-0 left-0 right-0 bg-[#0F1524] border-t border-slate-800 shadow-2xl flex justify-around py-2.5 px-0.5 z-40">
+            <button onclick="switchRiderPanelScreen('tasks', this)" class="rider-nav-btn flex flex-col items-center text-[9px] active-nav text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-boxes-packing text-base"></i><span data-i18n="nav_tasks">Task List</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('activeJob', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-motorcycle text-base"></i><span data-i18n="nav_active">Active Job</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('sellers', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-store text-base"></i><span data-i18n="nav_sellers">Sellers</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('wallet', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-wallet text-base"></i><span data-i18n="nav_wallet">Wallet</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('profile', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-id-card-clip text-base"></i><span data-i18n="nav_profile">Profile</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v29) -->
+    <script type="module" src="js/tasks.js?v=29"></script>
+    <script type="module" src="js/wallet-profile.js?v=29"></script>
+</body>
+</html>
