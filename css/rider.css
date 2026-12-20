@@ -1,0 +1,44 @@
+/* 5 Star Rider Studio — Modular Stylesheet (v29) */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.active-nav {
+    color: #A855F7 !important;
+    font-weight: 800;
+}
+
+.dropdown-content {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease-out;
+}
+.dropdown-open .dropdown-content {
+    max-height: 360px;
+    transition: max-height 0.3s ease-in;
+}
+
+/* High-Contrast Mode for Bright Sun / Night Ride Optimization */
+.high-contrast-mode {
+    background-color: #000000 !important;
+    color: #FFFFFF !important;
+}
+.high-contrast-mode .bg-\[\#0F1524\],
+.high-contrast-mode .bg-\[\#111625\],
+.high-contrast-mode .bg-\[\#111827\],
+.high-contrast-mode .bg-slate-950 {
+    background-color: #121212 !important;
+    border-color: #333333 !important;
+}
+
+#interactiveCameraScannerView video {
+    object-fit: cover !important;
+    border-radius: 1rem;
+}
+
+@keyframes riderSuccessPop {
+    0% { transform: scale(0.85); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+.rider-success-pop {
+    animation: riderSuccessPop 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
