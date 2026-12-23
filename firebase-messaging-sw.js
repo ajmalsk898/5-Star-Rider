@@ -28,8 +28,8 @@ messaging.onBackgroundMessage((payload) => {
 
     return self.registration.showNotification(title, {
         body,
-        icon: data.icon || "https://iili.io/oFx2F3l.md.png",
-        badge: data.badge || "https://iili.io/oFx2F3l.md.png",
+        icon: data.icon || "https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp",
+        badge: data.badge || "https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp",
         tag: orderId ? `rider_job_${orderId}` : "rider_new_job",
         renotify: true,
         requireInteraction: isTatkal,
