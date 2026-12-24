@@ -13,6 +13,15 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+// Immediate PWA Service Worker activation
+self.addEventListener("install", () => {
+    self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+    event.waitUntil(self.clients.claim());
+});
+
 // 🔔 Rider Background Delivery & Tatkal Job Push Handler
 messaging.onBackgroundMessage((payload) => {
     const data = payload?.data || {};
@@ -28,8 +37,8 @@ messaging.onBackgroundMessage((payload) => {
 
     return self.registration.showNotification(title, {
         body,
-        icon: data.icon || "https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp",
-        badge: data.badge || "https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp",
+        icon: data.icon || "https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png",
+        badge: data.badge || "https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png",
         tag: orderId ? `rider_job_${orderId}` : "rider_new_job",
         renotify: true,
         requireInteraction: isTatkal,
