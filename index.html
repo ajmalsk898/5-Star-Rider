@@ -7,24 +7,24 @@
     <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
-    <link rel="manifest" href="./manifest.json?v=33">
+    <link rel="manifest" href="./manifest.json?v=34">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="5 Star Rider">
     <meta name="theme-color" content="#0F1524">
-    <meta property="og:title" content="5 Star Rider">
+    <meta property="og:title" content="5 Star Express — Rider Studio">
     <meta property="og:description" content="Official Delivery Partner Portal for 5 Star Bazaar">
     <meta property="og:image" content="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <link rel="stylesheet" href="css/rider.css?v=33">
+    <link rel="stylesheet" href="css/rider.css?v=34">
     <script type="importmap">
     {
         "imports": {
-            "./js/core.js": "./js/core.js?v=33",
-            "./js/tasks.js": "./js/tasks.js?v=33"
+            "./js/core.js": "./js/core.js?v=34",
+            "./js/tasks.js": "./js/tasks.js?v=34"
         }
     }
     </script>
@@ -263,7 +263,7 @@
                 </div>
             </div>
 
-            <!-- 👤 PROFILE, PUSH ALERTS & 3-LANGUAGE SWITCHER VIEW -->
+            <!-- 👤 PROFILE, VERIFIED PASSPORT PHOTO, PUSH ALERTS & 3-LANGUAGE SWITCHER VIEW -->
             <div id="profileView" class="rider-screen hidden space-y-3.5">
                 <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
                     <h2 class="text-sm font-black text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-id-card-clip mr-1"></i> <span data-i18n="hdr_profile">Agent Profile Console</span></h2>
@@ -271,16 +271,20 @@
                 </div>
 
                 <div class="bg-[#0F1524] border border-slate-800 p-5 rounded-2xl text-center space-y-4 shadow-xl">
-                    <div class="relative w-18 h-18 mx-auto">
-                        <div class="w-18 h-18 bg-purple-600/10 border-2 border-purple-500/30 rounded-full flex items-center justify-center text-purple-400 text-3xl">
-                            <i class="fa-solid fa-user-gear"></i>
+                    <div class="relative w-24 h-24 mx-auto">
+                        <div class="w-24 h-24 bg-purple-600/10 border-2 border-purple-500/40 rounded-full flex items-center justify-center text-purple-400 text-3xl overflow-hidden shadow-lg shadow-purple-950/60">
+                            <img id="profileNodeAvatarImg" alt="Rider Photo" class="block w-full h-full shrink-0 object-cover object-top" style="display:none;" onerror="this.style.display='none'; document.getElementById('profileNodeAvatarFallback').style.display='inline-block';">
+                            <i id="profileNodeAvatarFallback" class="fa-solid fa-user-gear"></i>
                         </div>
-                        <span class="absolute bottom-0 right-1 w-4 h-4 bg-emerald-500 border-2 border-[#0F1524] rounded-full"></span>
+                        <span class="absolute bottom-0.5 right-1 w-4 h-4 bg-emerald-500 border-2 border-[#0F1524] rounded-full"></span>
                     </div>
 
                     <div>
                         <h3 id="profileNodeName" class="text-base font-black text-white">Loading Agent...</h3>
-                        <p id="profileNodeId" class="text-[10px] font-mono text-purple-400 mt-0.5">ID: N/A</p>
+                        <div class="flex items-center justify-center gap-1.5 mt-1">
+                            <p id="profileNodeId" class="text-[10px] font-mono text-purple-400">ID: N/A</p>
+                            <span id="profileNodeVerifiedTag" class="hidden text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"><i class="fa-solid fa-circle-check mr-0.5"></i> Verified ID</span>
+                        </div>
                     </div>
 
                     <div class="text-left text-xs font-mono text-slate-400 space-y-2.5 bg-slate-950/50 p-4 rounded-xl border border-slate-900">
@@ -519,8 +523,8 @@
         }
     </script>
 
-    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v31) -->
-    <script type="module" src="js/tasks.js?v=33"></script>
-    <script type="module" src="js/wallet-profile.js?v=33"></script>
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v34) -->
+    <script type="module" src="js/tasks.js?v=34"></script>
+    <script type="module" src="js/wallet-profile.js?v=34"></script>
 </body>
 </html>
