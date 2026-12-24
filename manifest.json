@@ -1,24 +1,32 @@
 {
-  "name": "5 Star Express — Rider Studio",
+  "id": "/",
+  "name": "5 Star Rider",
   "short_name": "5 Star Rider",
   "description": "Official Delivery Partner App for 5 Star Bazaar",
-  "start_url": "./",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#090D16",
   "theme_color": "#0F1524",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp",
+      "src": "https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_512,h_512,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp",
+      "src": "https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
