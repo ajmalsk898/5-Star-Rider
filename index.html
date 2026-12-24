@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
-    <link rel="manifest" href="./manifest.json?v=32">
+    <link rel="manifest" href="./manifest.json?v=33">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,12 +19,12 @@
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <link rel="stylesheet" href="css/rider.css?v=32">
+    <link rel="stylesheet" href="css/rider.css?v=33">
     <script type="importmap">
     {
         "imports": {
-            "./js/core.js": "./js/core.js?v=32",
-            "./js/tasks.js": "./js/tasks.js?v=32"
+            "./js/core.js": "./js/core.js?v=33",
+            "./js/tasks.js": "./js/tasks.js?v=33"
         }
     }
     </script>
@@ -36,8 +36,8 @@
         <div class="bg-[#0F1524] border border-slate-800 p-6 rounded-2xl max-w-sm w-full space-y-5 shadow-2xl">
             <div class="text-center">
                 <div class="w-24 h-24 bg-[#040d1d] border-2 border-amber-400/50 rounded-full flex items-center justify-center mx-auto mb-3 shadow-xl shadow-purple-950/70 overflow-hidden">
-                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="w-full h-full object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
-                    <i class="fa-solid fa-motorcycle text-purple-400 text-2xl hidden"></i>
+                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="block w-full h-full shrink-0 object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';">
+                    <i class="fa-solid fa-motorcycle text-purple-400 text-2xl" style="display:none;"></i>
                 </div>
                 <h2 id="authPortalTitle" class="text-base font-black text-white uppercase tracking-wider" data-i18n="auth_title">Rider Verification Portal</h2>
                 <p id="authPortalDesc" class="text-[10px] text-slate-400 mt-1 font-sans" data-i18n="auth_desc">Login with your registered Mobile Number or Rider ID & password</p>
@@ -108,8 +108,8 @@
         <div id="riderTopHudHeaderBar" class="bg-[#0F1524] px-4 py-3 sticky top-0 z-40 border-b border-slate-800 shadow-xl flex justify-between items-center">
             <div class="flex items-center gap-2.5">
                 <div class="w-10 h-10 bg-[#040d1d] border border-amber-400/50 rounded-full flex items-center justify-center shadow-md overflow-hidden shrink-0">
-                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="w-full h-full object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
-                    <i class="fa-solid fa-motorcycle text-purple-400 text-lg hidden"></i>
+                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="block w-full h-full shrink-0 object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';">
+                    <i class="fa-solid fa-motorcycle text-purple-400 text-lg" style="display:none;"></i>
                 </div>
                 <div>
                     <h1 id="hudActiveAgentName" class="text-sm font-black text-white uppercase tracking-wider">Rider Agent</h1>
@@ -520,7 +520,7 @@
     </script>
 
     <!-- MODULAR ES6 RIDER STUDIO ENGINE (v31) -->
-    <script type="module" src="js/tasks.js?v=32"></script>
-    <script type="module" src="js/wallet-profile.js?v=32"></script>
+    <script type="module" src="js/tasks.js?v=33"></script>
+    <script type="module" src="js/wallet-profile.js?v=33"></script>
 </body>
 </html>
