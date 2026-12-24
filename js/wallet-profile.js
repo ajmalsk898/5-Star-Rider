@@ -67,6 +67,25 @@ export function syncAgentProfileMetadata() {
     setTxt("profileNodeVehicle", r.vehicleNumber || "N/A");
     setTxt("profileNodeAddress", r.address || "N/A");
 
+    // Admin-controlled KYC Passport Photo (Read-Only)
+    const photoUrl = String(r.photoUrl || "").trim();
+    const avatarImg = document.getElementById("profileNodeAvatarImg");
+    const avatarFallback = document.getElementById("profileNodeAvatarFallback");
+    const verifiedBadge = document.getElementById("profileNodeVerifiedTag");
+    if (avatarImg && avatarFallback) {
+        if (photoUrl && /^https?:\/\//i.test(photoUrl)) {
+            avatarImg.src = photoUrl;
+            avatarImg.style.display = "block";
+            avatarFallback.style.display = "none";
+            if (verifiedBadge) verifiedBadge.classList.remove("hidden");
+        } else {
+            avatarImg.removeAttribute("src");
+            avatarImg.style.display = "none";
+            avatarFallback.style.display = "inline-block";
+            if (verifiedBadge) verifiedBadge.classList.add("hidden");
+        }
+    }
+
     const fee03 = r.fee_0_3kg || r.perDeliveryFee || 10;
     const feeAbove3 = r.fee_above_3kg || 20;
     setTxt("payoutRateDisplay", `Slab: 0-3KG (₹${fee03}) | 3KG+ (₹${feeAbove3})`);
