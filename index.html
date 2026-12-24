@@ -4,23 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>5 Star Express — Rider Studio</title>
-    <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp">
-    <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_192,h_192,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp">
-    <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_512,h_512,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp">
-    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
+    <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
+    <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
+    <link rel="manifest" href="./manifest.json?v=32">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="5 Star Rider">
     <meta name="theme-color" content="#0F1524">
     <meta property="og:title" content="5 Star Express — Rider Studio">
     <meta property="og:description" content="Official Delivery Partner Portal for 5 Star Bazaar">
-    <meta property="og:image" content="https://res.cloudinary.com/uqeytcj8/image/upload/f_png,q_auto,w_512,h_512,c_fill/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp">
+    <meta property="og:image" content="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <link rel="stylesheet" href="css/rider.css?v=30">
+    <link rel="stylesheet" href="css/rider.css?v=32">
     <script type="importmap">
     {
         "imports": {
-            "./js/core.js": "./js/core.js?v=30",
-            "./js/tasks.js": "./js/tasks.js?v=30"
+            "./js/core.js": "./js/core.js?v=32",
+            "./js/tasks.js": "./js/tasks.js?v=32"
         }
     }
     </script>
@@ -32,7 +36,7 @@
         <div class="bg-[#0F1524] border border-slate-800 p-6 rounded-2xl max-w-sm w-full space-y-5 shadow-2xl">
             <div class="text-center">
                 <div class="w-24 h-24 bg-[#040d1d] border-2 border-amber-400/50 rounded-full flex items-center justify-center mx-auto mb-3 shadow-xl shadow-purple-950/70 overflow-hidden">
-                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/f_auto,q_auto,w_256/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp" alt="5 Star Rider Logo" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="w-full h-full object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
                     <i class="fa-solid fa-motorcycle text-purple-400 text-2xl hidden"></i>
                 </div>
                 <h2 id="authPortalTitle" class="text-base font-black text-white uppercase tracking-wider" data-i18n="auth_title">Rider Verification Portal</h2>
@@ -104,7 +108,7 @@
         <div id="riderTopHudHeaderBar" class="bg-[#0F1524] px-4 py-3 sticky top-0 z-40 border-b border-slate-800 shadow-xl flex justify-between items-center">
             <div class="flex items-center gap-2.5">
                 <div class="w-10 h-10 bg-[#040d1d] border border-amber-400/50 rounded-full flex items-center justify-center shadow-md overflow-hidden shrink-0">
-                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/f_auto,q_auto,w_256/v1798041480/5star_bazaar/images/zaoiy3zcgkfvxkmal2lm.webp" alt="5 Star Rider Logo" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="w-full h-full object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
                     <i class="fa-solid fa-motorcycle text-purple-400 text-lg hidden"></i>
                 </div>
                 <div>
@@ -506,8 +510,17 @@
         </div>
     </div>
 
-    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v29) -->
-    <script type="module" src="js/tasks.js?v=30"></script>
-    <script type="module" src="js/wallet-profile.js?v=30"></script>
+    <!-- PWA SERVICE WORKER AUTO-REGISTRATION -->
+    <script>
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", function () {
+                navigator.serviceWorker.register("./firebase-messaging-sw.js").catch(function () {});
+            });
+        }
+    </script>
+
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v31) -->
+    <script type="module" src="js/tasks.js?v=32"></script>
+    <script type="module" src="js/wallet-profile.js?v=32"></script>
 </body>
 </html>
