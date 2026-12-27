@@ -236,7 +236,7 @@ async function fetchPhonePePaymentUrl(merchantOrderId, baseOrderId, orderKey, am
         amount: Math.round(parseFloat(amount || 0)),
         customerPhone: String(customerPhone || "").replace(/\D/g, ""),
         customerUid: customerUid || "cod_spot",
-        paymentMode: "ALL",
+        paymentMode: "UPI_QR",
         isNativeSdk: false,
         redirectUrl: `${PHONEPE_API_PRIMARY}/?phonepeReturn=1&orderId=${encodeURIComponent(merchantOrderId)}&origOrderId=${encodeURIComponent(baseOrderId)}&orderKey=${encodeURIComponent(orderKey)}&spotPay=1`
     });
@@ -264,8 +264,17 @@ async function fetchPhonePePaymentUrl(merchantOrderId, baseOrderId, orderKey, am
             clearTimeout(timer);
 
             const data = await res.json().catch(() => ({}));
-            if (res.ok && data.success && data.paymentUrl) {
-                return { ok: true, paymentUrl: data.paymentUrl };
+            const resolvedQrData = data.qrData || data.paymentUrl || "";
+            if (res.ok && data.success && resolvedQrData) {
+                const isDirectUpi = data.upiQrActive === true || String(resolvedQrData).toLowerCase().startsWith("upi://");
+                return {
+                    ok: true,
+                    qrData: resolvedQrData,
+                    paymentUrl: data.paymentUrl || resolvedQrData,
+                    upiQrActive: isDirectUpi,
+                    fallbackReason: data.upiQrFallbackReason || "",
+                    orderId: data.orderId || merchantOrderId
+                };
             }
 
             if (res.status === 404) {
@@ -335,6 +344,9 @@ window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
 
 window.sharePhonePePaymentLinkWhatsApp = function() {
     if (!S.activeQrPaymentUrl) return alert("⏳ পেমেন্ট লিংক তৈরি হচ্ছে, ১ সেকেন্ড অপেক্ষা করুন।");
+    if (S.activeQrIsDirectUpi || String(S.activeQrPaymentUrl).toLowerCase().startsWith("upi://")) {
+        return alert("✅ এটি ডাইরেক্ট UPI QR — কাস্টমারকে PhonePe, Google Pay বা Paytm দিয়ে সরাসরি স্ক্যান করে পেমেন্ট করতে বলুন।");
+    }
     let clean = String(S.activeQrPhone || "").replace(/\D/g, "");
     if (clean.length === 10) clean = "91" + clean;
     const msg = `5 Star Bazaar — Order #${S.activeQrOrderId}\nAmount: ₹${parseFloat(S.activeQrAmount || 0).toFixed(2)}\n\nPlease complete your secure PhonePe / UPI payment using this official link:\n${S.activeQrPaymentUrl}`;
@@ -369,6 +381,7 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     S.activeQrMerchantOrderId = merchantOrderId;
     S.activeQrAmount = amtNum;
     S.activeQrPaymentUrl = "";
+    S.activeQrIsDirectUpi = false;
     S.activeQrPhone = customerPhone;
     S.activeQrVerified = false;
 
@@ -444,9 +457,18 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     const payRes = await fetchPhonePePaymentUrl(merchantOrderId, cleanOrderId, orderKey, amtNum, customerPhone, o.customerUid);
     if (mySession !== S.qrSessionToken || S.activeQrVerified) return;
 
-    if (payRes.ok && payRes.paymentUrl) {
-        S.activeQrPaymentUrl = payRes.paymentUrl;
-        const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(payRes.paymentUrl)}`;
+    if (payRes.ok && payRes.qrData) {
+        S.activeQrMerchantOrderId = payRes.orderId || merchantOrderId;
+        S.activeQrPaymentUrl = payRes.paymentUrl || payRes.qrData;
+        S.activeQrIsDirectUpi = payRes.upiQrActive === true;
+
+        const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(payRes.qrData)}`;
+
+        if (orderLbl) {
+            orderLbl.innerText = S.activeQrIsDirectUpi
+                ? `Order #${cleanOrderId} • Direct UPI QR (PhonePe / GPay / Paytm)`
+                : `Order #${cleanOrderId} • PhonePe Web Link QR (Tap "Open Link")`;
+        }
 
         if (qrImg) {
             qrImg.onload = () => {
@@ -462,7 +484,11 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
         }
 
         if (statusBox) {
-            statusBox.innerHTML = `<span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
+            if (S.activeQrIsDirectUpi) {
+                statusBox.innerHTML = `<span class="text-emerald-400 font-bold"><i class="fa-solid fa-qrcode mr-1"></i> ডাইরেক্ট UPI QR চালু — যেকোনো UPI অ্যাপে স্ক্যান করলেই পেমেন্ট হবে।</span><br><span class="text-amber-400 text-[10px]"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
+            } else {
+                statusBox.innerHTML = `<span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span><br><span class="text-[10px] text-sky-300">টিপস: স্ক্যান করলে "Open Link" চাপুন অথবা নিচের Share Link পাঠান।</span>`;
+            }
         }
 
         // 4. Auto-poll PhonePe server status every 4s (max 45 polls = 3 min)
