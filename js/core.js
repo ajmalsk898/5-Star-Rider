@@ -58,10 +58,12 @@ export const S = {
     processingOrderKey: "",
     activeQrOrderKey: "",
     activeQrOrderId: "",
+    activeQrMerchantOrderId: "",
     activeQrAmount: 0,
     activeQrPaymentUrl: "",
     activeQrPhone: "",
     activeQrVerified: false,
+    qrSessionToken: 0,
     previousTaskCount: 0,
     scannerMode: "PICKUP",
     html5QrInstance: null,
@@ -75,7 +77,8 @@ export const S = {
         ordersRider: null,
         publicSellers: null,
         qrOrder: null,
-        qrPayment: null
+        qrPayment: null,
+        qrPaymentAttempt: null
     },
     qrPollTimer: null
 };
