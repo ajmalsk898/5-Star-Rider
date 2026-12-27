@@ -127,8 +127,16 @@ window.toggleWalletAccordionItemDisplay = function(wrapperEl) {
 };
 
 // =========================================================================
-// 3. PHONEPE WEBHOOK-VERIFIED ON-SPOT COD QR ENGINE (ZERO MANUAL OVERRIDE!)
+// 3. PHONEPE WEBHOOK-VERIFIED ON-SPOT COD QR ENGINE (UNIQUE ATTEMPT ID + RETRY)
 // =========================================================================
+function buildUniqueSpotMerchantOrderId(baseOrderId) {
+    const cleanBase = String(baseOrderId || "ORD")
+        .replace(/[^a-zA-Z0-9_-]/g, "")
+        .slice(0, 32);
+    const suffix = Date.now().toString().slice(-8);
+    return `${cleanBase}_S${suffix}`;
+}
+
 function cleanupPhonePeQrMonitors() {
     if (typeof S.unsubs.qrOrder === "function") {
         try { S.unsubs.qrOrder(); } catch (e) {}
@@ -138,9 +146,46 @@ function cleanupPhonePeQrMonitors() {
         try { S.unsubs.qrPayment(); } catch (e) {}
         S.unsubs.qrPayment = null;
     }
+    if (typeof S.unsubs.qrPaymentAttempt === "function") {
+        try { S.unsubs.qrPaymentAttempt(); } catch (e) {}
+        S.unsubs.qrPaymentAttempt = null;
+    }
     if (S.qrPollTimer) {
         clearInterval(S.qrPollTimer);
         S.qrPollTimer = null;
+    }
+}
+
+function setPhonePeQrLoadingSpinnerHtml(htmlContent) {
+    const qrSpinner = document.getElementById("phonePeQrLoadingSpinner");
+    if (qrSpinner) {
+        qrSpinner.innerHTML = htmlContent;
+        qrSpinner.classList.remove("hidden");
+    }
+}
+
+function renderPhonePeQrErrorState(errorMsg) {
+    const safeErr = String(errorMsg || "Gateway error").replace(/[<>&"]/g, "");
+    const qrImg = document.getElementById("generatedUpiQrImg");
+    const statusBox = document.getElementById("upiPayLiveStatusTracker");
+
+    if (qrImg) {
+        qrImg.src = "";
+        qrImg.classList.add("hidden");
+    }
+
+    setPhonePeQrLoadingSpinnerHtml(`
+        <div class="flex flex-col items-center justify-center gap-2 px-2 text-center">
+            <i class="fa-solid fa-triangle-exclamation text-3xl text-rose-500"></i>
+            <span class="text-[11px] font-black text-slate-800">QR লোড হয়নি</span>
+            <button type="button" onclick="retryDynamicUpiQrNow()" class="bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black px-3 py-1.5 rounded-xl shadow cursor-pointer flex items-center gap-1">
+                <i class="fa-solid fa-rotate-right"></i> Retry QR
+            </button>
+        </div>
+    `);
+
+    if (statusBox) {
+        statusBox.innerHTML = `<span class="text-rose-400 font-bold">❌ PhonePe QR তৈরি ব্যর্থ: ${safeErr}<br><span class="text-[10px] text-slate-400">উপরের Retry QR বাটনে চাপ দিন অথবা নগদ (Cash) সংগ্রহ করুন।</span></span>`;
     }
 }
 
@@ -165,7 +210,7 @@ function renderPhonePeVerifiedSuccessState(txnId) {
         successWrap.classList.add("rider-success-pop");
     }
     if (amtDisplay) amtDisplay.innerText = "₹" + parseFloat(S.activeQrAmount || 0).toFixed(2);
-    if (txnDisplay) txnDisplay.innerText = "Txn ID: " + (txnId || S.activeQrOrderId);
+    if (txnDisplay) txnDisplay.innerText = "Txn ID: " + (txnId || S.activeQrMerchantOrderId || S.activeQrOrderId);
     if (statusBox) {
         statusBox.innerHTML = `<span class="text-emerald-400 font-black text-xs flex items-center justify-center gap-1.5"><i class="fa-solid fa-circle-check text-sm"></i> ✅ PhonePe Webhook Confirmed — PAID!</span>`;
     }
@@ -178,45 +223,67 @@ function renderPhonePeVerifiedSuccessState(txnId) {
         S.ordersCache[S.activeQrOrderKey].paymentStatus = "SUCCESS";
         S.ordersCache[S.activeQrOrderKey].onSpotUpiPaid = true;
         S.ordersCache[S.activeQrOrderKey].paymentMethod = "Online Payment (PhonePe On-Spot)";
-        S.ordersCache[S.activeQrOrderKey].paymentTxnId = txnId || S.activeQrOrderId;
+        S.ordersCache[S.activeQrOrderKey].paymentTxnId = txnId || S.activeQrMerchantOrderId || S.activeQrOrderId;
         window.processAndRenderRiderEngine();
     }
 }
 
-async function fetchPhonePePaymentUrl(orderId, orderKey, amount, customerPhone, customerUid) {
+async function fetchPhonePePaymentUrl(merchantOrderId, baseOrderId, orderKey, amount, customerPhone, customerUid) {
     const bodyPayload = JSON.stringify({
-        orderId,
+        orderId: merchantOrderId,
+        originalOrderId: baseOrderId,
+        orderKey: orderKey,
         amount: Math.round(parseFloat(amount || 0)),
         customerPhone: String(customerPhone || "").replace(/\D/g, ""),
         customerUid: customerUid || "cod_spot",
         paymentMode: "ALL",
         isNativeSdk: false,
-        redirectUrl: `${PHONEPE_API_PRIMARY}/?phonepeReturn=1&orderId=${encodeURIComponent(orderId)}&orderKey=${encodeURIComponent(orderKey)}&spotPay=1`
+        redirectUrl: `${PHONEPE_API_PRIMARY}/?phonepeReturn=1&orderId=${encodeURIComponent(merchantOrderId)}&origOrderId=${encodeURIComponent(baseOrderId)}&orderKey=${encodeURIComponent(orderKey)}&spotPay=1`
     });
 
     const endpoints = [
         `${PHONEPE_API_PRIMARY}/createPhonePePayment`,
-        `${PHONEPE_API_BACKUP}/createPhonePePayment`
+        `${PHONEPE_API_PRIMARY}/api/createPhonePePayment`,
+        `${PHONEPE_API_BACKUP}/createPhonePePayment`,
+        `${PHONEPE_API_BACKUP}/api/createPhonePePayment`
     ];
 
-    let lastErr = "PhonePe gateway unavailable";
+    let gatewayErr = "";
+    let networkErr = "PhonePe gateway unavailable";
+
     for (const url of endpoints) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
         try {
             const res = await fetch(url, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: bodyPayload
+                body: bodyPayload,
+                signal: controller.signal
             });
+            clearTimeout(timer);
+
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.success && data.paymentUrl) {
                 return { ok: true, paymentUrl: data.paymentUrl };
             }
-            lastErr = data.message || data.error || `HTTP ${res.status}`;
+
+            if (res.status === 404) {
+                continue;
+            }
+
+            // সার্ভার থেকে আসল PhonePe এরর এলে সেটিই সংরক্ষণ করবে এবং লুপ থামিয়ে দেবে
+            gatewayErr = data.message || data.error || `HTTP ${res.status}`;
+            break;
         } catch (e) {
-            lastErr = e && e.message ? e.message : "Network error";
+            clearTimeout(timer);
+            networkErr = (e && e.name === "AbortError")
+                ? "Server timeout — আবার চেষ্টা করুন"
+                : (e && e.message ? e.message : "Network error");
         }
     }
-    return { ok: false, error: lastErr };
+
+    return { ok: false, error: gatewayErr || networkErr };
 }
 
 window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
@@ -230,13 +297,15 @@ window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
     }
 
     try {
+        const targetMerchantOrderId = S.activeQrMerchantOrderId || S.activeQrOrderId;
         // Server-side Admin SDK verification (queries PhonePe status & writes SUCCESS to DB securely)
         const res = await fetch(RIDER_API_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 action: "verifyCodPhonePePayment",
-                orderId: S.activeQrOrderId,
+                orderId: targetMerchantOrderId,
+                originalOrderId: S.activeQrOrderId,
                 orderKey: S.activeQrOrderKey,
                 riderId: S.riderId
             })
@@ -244,7 +313,7 @@ window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
         const data = await res.json().catch(() => ({}));
 
         if (data.success && data.verified === true) {
-            renderPhonePeVerifiedSuccessState(data.transactionId || S.activeQrOrderId);
+            renderPhonePeVerifiedSuccessState(data.transactionId || targetMerchantOrderId);
             return;
         }
 
@@ -279,16 +348,25 @@ window.proceedToOtpFromPhonePeModal = function() {
     if (key) window.openSecureOtpValidationModal(key);
 };
 
+window.retryDynamicUpiQrNow = function() {
+    if (!S.activeQrOrderKey) return;
+    window.openDynamicUpiQrGeneratorModal(S.activeQrOrderKey, S.activeQrOrderId, S.activeQrAmount);
+};
+
 window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount) {
     cleanupPhonePeQrMonitors();
+    S.qrSessionToken = (S.qrSessionToken || 0) + 1;
+    const mySession = S.qrSessionToken;
 
     const o = S.ordersCache[orderKey] || {};
     const amtNum = parseFloat(amount || o.grandTotal || o.price || 0);
-    const cleanOrderId = String(orderId || o.orderId || orderKey).trim();
+    const cleanOrderId = String(orderId || o.orderId || orderKey).trim().replace(/^#/, "");
+    const merchantOrderId = buildUniqueSpotMerchantOrderId(cleanOrderId);
     const customerPhone = o.shippingAddress?.phone || o.customerPhone || o.userPhone || o.phone || "";
 
     S.activeQrOrderKey = orderKey;
     S.activeQrOrderId = cleanOrderId;
+    S.activeQrMerchantOrderId = merchantOrderId;
     S.activeQrAmount = amtNum;
     S.activeQrPaymentUrl = "";
     S.activeQrPhone = customerPhone;
@@ -298,7 +376,6 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     const qrWrap = document.getElementById("phonePeQrViewportWrap");
     const successWrap = document.getElementById("phonePeQrSuccessBanner");
     const qrImg = document.getElementById("generatedUpiQrImg");
-    const qrSpinner = document.getElementById("phonePeQrLoadingSpinner");
     const amtEl = document.getElementById("qrModalAmountDisplay");
     const orderLbl = document.getElementById("qrModalTargetUpiDisplay");
     const statusBox = document.getElementById("upiPayLiveStatusTracker");
@@ -317,13 +394,21 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     if (proceedBtn) proceedBtn.classList.add("hidden");
     if (amtEl) amtEl.innerText = "₹" + amtNum.toFixed(2);
     if (orderLbl) orderLbl.innerText = `Order #${cleanOrderId} • Official PhonePe Gateway`;
-    if (qrImg) { qrImg.src = ""; qrImg.classList.add("hidden"); }
-    if (qrSpinner) qrSpinner.classList.remove("hidden");
+    if (qrImg) {
+        qrImg.onload = null;
+        qrImg.onerror = null;
+        qrImg.src = "";
+        qrImg.classList.add("hidden");
+    }
+    setPhonePeQrLoadingSpinnerHtml(`
+        <i class="fa-solid fa-spinner fa-spin text-2xl text-sky-600"></i>
+        <span class="text-[10px] font-bold">Generating PhonePe QR...</span>
+    `);
     if (statusBox) {
         statusBox.innerHTML = `<span class="text-sky-400 font-bold"><i class="fa-solid fa-spinner fa-spin mr-1"></i> PhonePe পেমেন্ট QR তৈরি হচ্ছে...</span>`;
     }
 
-    if (modal) {
+    if (modal && modal.classList.contains("hidden")) {
         modal.classList.remove("hidden");
         history.pushState({ modal: "dynamicUpiQrModalOverlay" }, "");
     }
@@ -336,35 +421,46 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
 
     // 1. Bind Real-Time PhonePe Webhook Listener on orders/{orderKey}
     S.unsubs.qrOrder = onValue(ref(db, `orders/${orderKey}`), (snap) => {
-        if (!snap.exists() || S.activeQrVerified) return;
+        if (!snap.exists() || S.activeQrVerified || mySession !== S.qrSessionToken) return;
         const liveO = snap.val() || {};
         if (isOrderVerifiedPrepaid(liveO)) {
-            renderPhonePeVerifiedSuccessState(liveO.paymentTxnId || liveO.transactionId || cleanOrderId);
+            renderPhonePeVerifiedSuccessState(liveO.paymentTxnId || liveO.transactionId || merchantOrderId);
         }
     });
 
-    // 2. Bind Real-Time PhonePe Webhook Listener on payments/{orderId}
-    S.unsubs.qrPayment = onValue(ref(db, `payments/${cleanOrderId}`), (snap) => {
-        if (!snap.exists() || S.activeQrVerified) return;
+    // 2. Bind Real-Time PhonePe Webhook Listener on payments/{cleanOrderId} & payments/{merchantOrderId}
+    const handlePaymentNodeSnap = (snap) => {
+        if (!snap.exists() || S.activeQrVerified || mySession !== S.qrSessionToken) return;
         const pVal = snap.val() || {};
         const pSt = String(pVal.status || pVal.paymentStatus || pVal.state || "").toUpperCase();
         if (pSt === "SUCCESS" || pSt === "PAYMENT_SUCCESS" || pSt === "COMPLETED" || pSt === "PAID") {
-            renderPhonePeVerifiedSuccessState(pVal.transactionId || pVal.paymentTxnId || cleanOrderId);
+            renderPhonePeVerifiedSuccessState(pVal.transactionId || pVal.paymentTxnId || merchantOrderId);
         }
-    }, () => {});
+    };
+    S.unsubs.qrPayment = onValue(ref(db, `payments/${cleanOrderId}`), handlePaymentNodeSnap, () => {});
+    S.unsubs.qrPaymentAttempt = onValue(ref(db, `payments/${merchantOrderId}`), handlePaymentNodeSnap, () => {});
 
-    // 3. Request Official PhonePe Checkout URL & render as QR Code
-    const payRes = await fetchPhonePePaymentUrl(cleanOrderId, orderKey, amtNum, customerPhone, o.customerUid);
-    if (S.activeQrVerified) return;
+    // 3. Request Official PhonePe Checkout URL with unique merchantOrderId & render as QR Code
+    const payRes = await fetchPhonePePaymentUrl(merchantOrderId, cleanOrderId, orderKey, amtNum, customerPhone, o.customerUid);
+    if (mySession !== S.qrSessionToken || S.activeQrVerified) return;
 
     if (payRes.ok && payRes.paymentUrl) {
         S.activeQrPaymentUrl = payRes.paymentUrl;
         const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(payRes.paymentUrl)}`;
+
         if (qrImg) {
+            qrImg.onload = () => {
+                if (mySession !== S.qrSessionToken) return;
+                document.getElementById("phonePeQrLoadingSpinner")?.classList.add("hidden");
+                qrImg.classList.remove("hidden");
+            };
+            qrImg.onerror = () => {
+                if (mySession !== S.qrSessionToken) return;
+                renderPhonePeQrErrorState("QR ছবি লোড হয়নি — নিচের Share Link দিয়ে পেমেন্ট নিন বা Retry চাপুন");
+            };
             qrImg.src = qrApiUrl;
-            qrImg.classList.remove("hidden");
         }
-        if (qrSpinner) qrSpinner.classList.add("hidden");
+
         if (statusBox) {
             statusBox.innerHTML = `<span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
         }
@@ -373,21 +469,19 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
         let pollAttempts = 0;
         S.qrPollTimer = setInterval(() => {
             pollAttempts++;
-            if (S.activeQrVerified || pollAttempts > 45) {
+            if (S.activeQrVerified || mySession !== S.qrSessionToken || pollAttempts > 45) {
                 if (S.qrPollTimer) { clearInterval(S.qrPollTimer); S.qrPollTimer = null; }
                 return;
             }
             window.recheckPhonePeCodStatusNow(true);
         }, 4000);
     } else {
-        if (qrSpinner) qrSpinner.classList.add("hidden");
-        if (statusBox) {
-            statusBox.innerHTML = `<span class="text-rose-400 font-bold">❌ PhonePe QR তৈরি ব্যর্থ: ${payRes.error}<br><span class="text-[10px] text-slate-400">অনুগ্রহ করে পুনরায় চেষ্টা করুন অথবা নগদ (Cash) সংগ্রহ করুন।</span></span>`;
-        }
+        renderPhonePeQrErrorState(payRes.error);
     }
 };
 
 window.closeDynamicUpiQrModal = function() {
+    S.qrSessionToken = (S.qrSessionToken || 0) + 1;
     cleanupPhonePeQrMonitors();
     document.getElementById("dynamicUpiQrModalOverlay")?.classList.add("hidden");
 };
