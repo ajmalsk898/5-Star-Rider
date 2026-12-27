@@ -277,7 +277,7 @@ async function fetchPhonePePaymentUrl(merchantOrderId, baseOrderId, orderKey, am
                 };
             }
 
-            if (res.status === 404) {
+            if (res.status === 404 || res.status === 405) {
                 continue;
             }
 
