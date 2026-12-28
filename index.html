@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
-    <link rel="manifest" href="./manifest.json?v=36">
+    <link rel="manifest" href="./manifest.json?v=37">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,12 +19,12 @@
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <link rel="stylesheet" href="css/rider.css?v=36">
+    <link rel="stylesheet" href="css/rider.css?v=37">
     <script type="importmap">
     {
         "imports": {
-            "./js/core.js": "./js/core.js?v=36",
-            "./js/tasks.js": "./js/tasks.js?v=36"
+            "./js/core.js": "./js/core.js?v=37",
+            "./js/tasks.js": "./js/tasks.js?v=37"
         }
     }
     </script>
@@ -390,9 +390,13 @@
                     <span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin"></i> Waiting for PhonePe Webhook...</span>
                 </div>
 
-                <!-- Controls (NO Manual Override Button — Only Real PhonePe Status Check & Share Link) -->
+                <!-- Controls (NO Manual Override Button — Only Real PhonePe Official Page, Share Link & Status Check) -->
                 <div class="pt-2 border-t border-slate-800 space-y-2">
                     <button type="button" id="btnProceedOtpAfterPhonePe" onclick="proceedToOtpFromPhonePeModal()" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-lg cursor-pointer transition" data-i18n="qr_proceed_otp">Proceed to Deliver OTP</button>
+
+                    <button type="button" id="btnOpenPhonePeOfficialPage" onclick="openOfficialPhonePeCheckoutPage()" class="w-full bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/50 font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-up-right-from-square text-xs"></i> <span>Open PhonePe Official Page (QR / Pay)</span>
+                    </button>
 
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" id="btnSharePhonePeLink" onclick="sharePhonePePaymentLinkWhatsApp()" class="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1 transition">
@@ -523,8 +527,8 @@
         }
     </script>
 
-    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v36) -->
-    <script type="module" src="js/tasks.js?v=36"></script>
-    <script type="module" src="js/wallet-profile.js?v=36"></script>
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v37) -->
+    <script type="module" src="js/tasks.js?v=37"></script>
+    <script type="module" src="js/wallet-profile.js?v=37"></script>
 </body>
 </html>
