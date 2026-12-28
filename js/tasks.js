@@ -872,7 +872,12 @@ window.processAndRenderRiderEngine = function() {
         const isInTransitStatus = (
             status === "Out For Delivery" || status === "Replace Out for Delivery" || status === "Out for Pickup"
         );
-        const isCompletedByRider = (
+        const isPreOrDeadStatus = (
+            status === "Pending" || status === "Packed" || status === "Shipped" ||
+            status === "Out For Delivery" || status === "Delivery Failed" ||
+            status === "Failed" || status === "Cancelled" || status === "Unsuccessful"
+        );
+        const isCompletedByRider = !isPreOrDeadStatus && (
             status === "Delivered" ||
             status === "Replacement Delivered" ||
             status === "Picked Up Successfully" ||
@@ -1053,20 +1058,65 @@ window.processAndRenderRiderEngine = function() {
     setTxt("boardStatTransit", todayTransitCounter);
     setTxt("boardStatDelivered", todayDeliveredCounter);
 
-    const dailyGoalBenchmark = 15;
-    const progressPercentage = Math.min(Math.round((todayDeliveredCounter / dailyGoalBenchmark) * 100), 100);
+    // Dynamic Daily Delivery Task & Offer Config set by Admin
+    const rawTarget = activeRiderData.dailyIncentiveTarget !== undefined ? parseInt(activeRiderData.dailyIncentiveTarget, 10) : 15;
+    const dailyGoalBenchmark = Number.isFinite(rawTarget) && rawTarget >= 0 ? rawTarget : 15;
+    const rawBonus = activeRiderData.dailyIncentiveBonus !== undefined ? parseFloat(activeRiderData.dailyIncentiveBonus) : 50;
+    const dailyBonusAmt = Number.isFinite(rawBonus) && rawBonus >= 0 ? riderFromPaise(riderToPaise(rawBonus)) : 50;
+    const dailyOfferReason = String(activeRiderData.dailyIncentiveReason || "Daily Incentive").trim() || "Daily Incentive";
+
+    const progressPercentage = dailyGoalBenchmark > 0
+        ? Math.min(Math.round((todayDeliveredCounter / dailyGoalBenchmark) * 100), 100)
+        : (todayDeliveredCounter > 0 ? 100 : 0);
     setTxt("boardProgressPercent", progressPercentage + "%");
     const progBar = document.getElementById("boardProgressBar");
     if (progBar) progBar.style.width = progressPercentage + "%";
 
+    // Compute Admin-credited Bonus Ledger in exact integer paise (100% parity with Admin)
+    const todayYmd = `${todayStartDate.getFullYear()}-${String(todayStartDate.getMonth() + 1).padStart(2, "0")}-${String(todayStartDate.getDate()).padStart(2, "0")}`;
+    let totalBonusPaise = 0;
+    let todayDailyBonusCredited = false;
+    let todayCreditedBonusAmt = dailyBonusAmt;
+    const seenBonusIds = new Set();
+    if (S.profile && S.profile.bonusLedger && typeof S.profile.bonusLedger === "object") {
+        Object.keys(S.profile.bonusLedger).forEach(bKey => {
+            const b = S.profile.bonusLedger[bKey];
+            if (!b || typeof b !== "object") return;
+            const bUniq = String(b.bonusId || bKey).trim();
+            if (seenBonusIds.has(bUniq)) return;
+            seenBonusIds.add(bUniq);
+            totalBonusPaise += riderToPaise(b.amount || 0);
+            if (bUniq === `DAILY_${todayYmd}` || (b.type === "DAILY_INCENTIVE" && b.dateKey === todayYmd)) {
+                todayDailyBonusCredited = true;
+                todayCreditedBonusAmt = riderFromPaise(riderToPaise(b.amount || dailyBonusAmt));
+            }
+        });
+    }
+
+    const incentiveBannerBox = document.getElementById("dailyIncentiveBannerBox");
+    const incentiveTitleEl = document.getElementById("dailyIncentiveTitleText");
     const incentiveBadge = document.getElementById("incentiveStatusBadge");
+    const safeOfferReason = dailyOfferReason.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    if (incentiveBannerBox) {
+        const shouldHideBanner = !todayDailyBonusCredited && (dailyGoalBenchmark <= 0 || dailyBonusAmt <= 0);
+        incentiveBannerBox.classList.toggle("hidden", shouldHideBanner);
+    }
+    if (incentiveTitleEl) {
+        incentiveTitleEl.innerHTML = dailyGoalBenchmark > 0
+            ? `🎁 <strong>${safeOfferReason}:</strong> ${dailyGoalBenchmark} Deliveries`
+            : `🎁 <strong>${safeOfferReason}</strong>`;
+    }
     if (incentiveBadge) {
-        if (todayDeliveredCounter >= dailyGoalBenchmark) {
-            incentiveBadge.className = "text-emerald-300 font-bold bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-500/40 animate-pulse";
-            incentiveBadge.innerText = "🎉 ₹50 Bonus Unlocked!";
-        } else {
-            incentiveBadge.className = "text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20";
-            incentiveBadge.innerText = `${dailyGoalBenchmark - todayDeliveredCounter} left for ₹50 Bonus`;
+        if (todayDailyBonusCredited) {
+            incentiveBadge.className = "shrink-0 text-emerald-300 font-bold bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-500/40";
+            incentiveBadge.innerText = `✅ ₹${todayCreditedBonusAmt} Credited!`;
+        } else if (dailyGoalBenchmark > 0 && todayDeliveredCounter >= dailyGoalBenchmark) {
+            incentiveBadge.className = "shrink-0 text-amber-300 font-bold bg-amber-500/20 px-2 py-0.5 rounded border border-amber-500/40 animate-pulse";
+            incentiveBadge.innerText = `🎉 Target Met! ₹${dailyBonusAmt} Pending`;
+        } else if (dailyGoalBenchmark > 0) {
+            incentiveBadge.className = "shrink-0 text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20";
+            incentiveBadge.innerText = `${dailyGoalBenchmark - todayDeliveredCounter} left for ₹${dailyBonusAmt}`;
         }
     }
 
@@ -1164,10 +1214,13 @@ window.processAndRenderRiderEngine = function() {
     processWithdrawalList(S.profile.withdrawalHistory);
     processWithdrawalList(S.localPendingWithdrawals);
 
-    S.netEarnedBalance = riderFromPaise(Math.max(0, baseEarningPaise - totalWithdrawnPaise));
+    S.netEarnedBalance = riderFromPaise(Math.max(0, baseEarningPaise + totalBonusPaise - totalWithdrawnPaise));
+    const totalBonusRupees = riderFromPaise(totalBonusPaise);
     const totalCashCollected = riderFromPaise(totalCashCollectedPaise);
     setTxt("walletRiderEarning", "₹" + S.netEarnedBalance.toFixed(2));
     setTxt("walletRiderCashInHand", "₹" + totalCashCollected.toFixed(2));
+    const bonusRateSuffix = totalBonusRupees > 0 ? ` • 🎁 +₹${totalBonusRupees.toFixed(2)} Bonus` : "";
+    setTxt("payoutRateDisplay", `Slab: 0-3KG (₹${fee03}) | 3KG+ (₹${feeAbove3})${bonusRateSuffix}`);
 
     if (S.isOnDuty && taskBox.innerHTML === "") {
         taskBox.innerHTML = `<p class="text-[10px] text-slate-600 text-center py-8 font-sans">${t("empty_tasks")}</p>`;
