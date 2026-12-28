@@ -1,1018 +1,571 @@
-import {
-    db, auth, messaging, ref, onValue, update, push, set, get,
-    signInWithEmailAndPassword, signOut, onAuthStateChanged,
-    getToken, FCM_VAPID_KEY, RIDER_API_URL,
-    S, t
-} from "./core.js";
-import { bindFilteredRiderOrderPipelines, stopAndCleanupCameraEngineOnly } from "./tasks.js";
-
-// =========================================================================
-// 1. LIVE CLOCK, HIGH-CONTRAST & ON-DUTY / OFF-DUTY DB SYNC
-// =========================================================================
-setInterval(() => {
-    const clockEl = document.getElementById("boardLiveClock");
-    if (clockEl) {
-        clockEl.innerText = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    }
-}, 1000);
-
-window.toggleHighContrastDisplayMode = function() {
-    document.body.classList.toggle("high-contrast-mode");
-};
-
-window.syncRiderDutyButtonUI = function() {
-    const isOn = S.isOnDuty !== false;
-
-    // 1. Top HUD Badge
-    const dot = document.getElementById("dutyShiftDot");
-    const text = document.getElementById("dutyShiftText");
-    const btn = document.getElementById("dutyShiftStatusToggleBtn");
-    if (dot && text && btn) {
-        if (isOn) {
-            dot.className = "w-2 h-2 bg-emerald-500 rounded-full animate-pulse";
-            text.innerText = t("duty_on");
-            btn.className = "text-[10px] font-mono font-bold flex items-center gap-1 text-emerald-400 cursor-pointer";
-        } else {
-            dot.className = "w-2 h-2 bg-rose-500 rounded-full";
-            text.innerText = t("duty_off");
-            btn.className = "text-[10px] font-mono font-bold flex items-center gap-1 text-rose-400 cursor-pointer";
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>5 Star Express — Rider Studio</title>
+    <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
+    <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
+    <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
+    <link rel="manifest" href="./manifest.json?v=39">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="5 Star Rider">
+    <meta name="theme-color" content="#0F1524">
+    <meta property="og:title" content="5 Star Express — Rider Studio">
+    <meta property="og:description" content="Official Delivery Partner Portal for 5 Star Bazaar">
+    <meta property="og:image" content="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <link rel="stylesheet" href="css/rider.css?v=39">
+    <script type="importmap">
+    {
+        "imports": {
+            "./js/core.js": "./js/core.js?v=39",
+            "./js/tasks.js": "./js/tasks.js?v=39"
         }
     }
+    </script>
+</head>
+<body id="appMainBody" class="bg-[#090D16] text-slate-200 font-sans pb-28 min-h-screen selection:bg-purple-500">
 
-    // 2. Home Page Availability ON/OFF Card
-    const homeCard = document.getElementById("homeDutyToggleCard");
-    const homeDot = document.getElementById("homeDutyStatusDot");
-    const homeTitle = document.getElementById("homeDutyStatusTitle");
-    const homeSub = document.getElementById("homeDutyStatusSub");
-    const homeSwitchBtn = document.getElementById("homeDutySwitchBtn");
-    const homeSwitchLabel = document.getElementById("homeDutySwitchLabel");
-    const homeSwitchTrack = document.getElementById("homeDutySwitchTrack");
-    const homeSwitchKnob = document.getElementById("homeDutySwitchKnob");
+    <!-- 🔒 AUTH GATEKEEPER OVERLAY -->
+    <div id="authGatekeeperOverlay" class="fixed inset-0 bg-[#090D16] z-50 flex items-center justify-center p-4">
+        <div class="bg-[#0F1524] border border-slate-800 p-6 rounded-2xl max-w-sm w-full space-y-5 shadow-2xl">
+            <div class="text-center">
+                <div class="w-24 h-24 bg-[#040d1d] border-2 border-amber-400/50 rounded-full flex items-center justify-center mx-auto mb-3 shadow-xl shadow-purple-950/70 overflow-hidden">
+                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="block w-full h-full shrink-0 object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';">
+                    <i class="fa-solid fa-motorcycle text-purple-400 text-2xl" style="display:none;"></i>
+                </div>
+                <h2 id="authPortalTitle" class="text-base font-black text-white uppercase tracking-wider" data-i18n="auth_title">Rider Verification Portal</h2>
+                <p id="authPortalDesc" class="text-[10px] text-slate-400 mt-1 font-sans" data-i18n="auth_desc">Login with your registered Mobile Number or Rider ID & password</p>
+            </div>
 
-    if (homeCard) {
-        homeCard.className = isOn
-            ? "bg-[#0F1524] border border-emerald-500/35 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-3 transition-all"
-            : "bg-[#1a1019] border border-rose-500/45 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-3 transition-all";
-    }
-    if (homeDot) {
-        homeDot.className = isOn
-            ? "w-3 h-3 rounded-full bg-emerald-500 animate-pulse shrink-0"
-            : "w-3 h-3 rounded-full bg-rose-500 shrink-0";
-    }
-    if (homeTitle) {
-        homeTitle.innerText = isOn ? "ডেলিভারি চালু (ON DUTY)" : "ডেলিভারি বন্ধ (OFF DUTY)";
-        homeTitle.className = isOn
-            ? "text-xs font-black text-emerald-400 tracking-wide truncate"
-            : "text-xs font-black text-rose-400 tracking-wide truncate";
-    }
-    if (homeSub) {
-        homeSub.innerText = isOn
-            ? "অ্যাডমিন ও সেলারের লিস্টে আপনাকে দেখাচ্ছে"
-            : "অ্যাডমিন ও সেলারের লিস্ট থেকে হাইড করা আছে";
-    }
-    if (homeSwitchBtn) {
-        homeSwitchBtn.className = isOn
-            ? "shrink-0 flex items-center gap-2 bg-slate-950/80 border border-emerald-500/40 px-2.5 py-1.5 rounded-full cursor-pointer transition"
-            : "shrink-0 flex items-center gap-2 bg-slate-950/80 border border-rose-500/45 px-2.5 py-1.5 rounded-full cursor-pointer transition";
-    }
-    if (homeSwitchLabel) {
-        homeSwitchLabel.innerText = isOn ? "ON" : "OFF";
-        homeSwitchLabel.className = isOn
-            ? "text-[10px] font-mono font-black text-emerald-400"
-            : "text-[10px] font-mono font-black text-rose-400";
-    }
-    if (homeSwitchTrack) {
-        homeSwitchTrack.className = isOn
-            ? "w-10 h-5 rounded-full bg-emerald-500 relative transition-colors flex items-center px-0.5"
-            : "w-10 h-5 rounded-full bg-rose-600 relative transition-colors flex items-center px-0.5";
-    }
-    if (homeSwitchKnob) {
-        homeSwitchKnob.className = isOn
-            ? "w-4 h-4 rounded-full bg-white shadow transform translate-x-5 transition-transform"
-            : "w-4 h-4 rounded-full bg-white shadow transform translate-x-0 transition-transform";
-    }
+            <div id="standardLoginFormFields" class="space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_phone_id">Mobile Number / Rider ID</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-phone absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="text" id="authGatewayPhone" data-i18n-placeholder="ph_phone_id" placeholder="Enter Registered Phone or Rider ID" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-xs text-white outline-none focus:border-purple-500 transition">
+                    </div>
+                </div>
 
-    // 3. Profile Page Availability ON/OFF Card & Live Dots
-    const profCard = document.getElementById("profileDutyToggleCard");
-    const profIcon = document.getElementById("profileDutyIconWrap");
-    const profBadge = document.getElementById("profileDutyBadge");
-    const profSub = document.getElementById("profileDutySub");
-    const profSwitchBtn = document.getElementById("profileDutySwitchBtn");
-    const profSwitchLabel = document.getElementById("profileDutySwitchLabel");
-    const profSwitchTrack = document.getElementById("profileDutySwitchTrack");
-    const profSwitchKnob = document.getElementById("profileDutySwitchKnob");
-    const profHeaderDot = document.getElementById("profileHeaderLiveDot");
-    const profAvatarDot = document.getElementById("profileAvatarLiveDot");
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_password">Access Password</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-lock absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="password" id="authGatewayPassword" placeholder="••••••••" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-xs text-white outline-none focus:border-purple-500 transition">
+                    </div>
+                </div>
+            </div>
 
-    if (profCard) {
-        profCard.className = isOn
-            ? "bg-[#0F1524] border border-emerald-500/35 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl transition-all"
-            : "bg-[#1a1019] border border-rose-500/45 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl transition-all";
-    }
-    if (profIcon) {
-        profIcon.className = isOn
-            ? "text-emerald-400 text-lg w-5 text-center pt-0.5"
-            : "text-rose-400 text-lg w-5 text-center pt-0.5";
-    }
-    if (profBadge) {
-        profBadge.innerText = isOn ? "ONLINE / ON" : "OFFLINE / OFF";
-        profBadge.className = isOn
-            ? "text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-            : "text-[9px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40";
-    }
-    if (profSub) {
-        profSub.innerText = isOn
-            ? "আপনি ডেলিভারির জন্য এভেলেবেল আছেন — অ্যাডমিন ও সেলার লিস্টে দেখাচ্ছে"
-            : "ডেলিভারি OFF করা আছে — অ্যাডমিন ও সেলারের অর্ডার অ্যাসাইন লিস্ট থেকে হাইড হয়ে আছে";
-    }
-    if (profSwitchBtn) {
-        profSwitchBtn.className = isOn
-            ? "shrink-0 flex items-center gap-1.5 bg-slate-950/80 border border-emerald-500/40 px-2.5 py-1.5 rounded-full cursor-pointer transition"
-            : "shrink-0 flex items-center gap-1.5 bg-slate-950/80 border border-rose-500/45 px-2.5 py-1.5 rounded-full cursor-pointer transition";
-    }
-    if (profSwitchLabel) {
-        profSwitchLabel.innerText = isOn ? "ON" : "OFF";
-        profSwitchLabel.className = isOn
-            ? "text-[10px] font-mono font-black text-emerald-400"
-            : "text-[10px] font-mono font-black text-rose-400";
-    }
-    if (profSwitchTrack) {
-        profSwitchTrack.className = isOn
-            ? "w-10 h-5 rounded-full bg-emerald-500 relative transition-colors flex items-center px-0.5"
-            : "w-10 h-5 rounded-full bg-rose-600 relative transition-colors flex items-center px-0.5";
-    }
-    if (profSwitchKnob) {
-        profSwitchKnob.className = isOn
-            ? "w-4 h-4 rounded-full bg-white shadow transform translate-x-5 transition-transform"
-            : "w-4 h-4 rounded-full bg-white shadow transform translate-x-0 transition-transform";
-    }
-    if (profHeaderDot) {
-        profHeaderDot.className = isOn
-            ? "w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse border border-emerald-400/40"
-            : "w-2.5 h-2.5 bg-rose-500 rounded-full border border-rose-400/40";
-    }
-    if (profAvatarDot) {
-        profAvatarDot.className = isOn
-            ? "absolute bottom-0.5 right-1 w-4 h-4 bg-emerald-500 border-2 border-[#0F1524] rounded-full"
-            : "absolute bottom-0.5 right-1 w-4 h-4 bg-rose-500 border-2 border-[#0F1524] rounded-full";
-    }
-};
+            <div id="mpinSetupFormFields" class="hidden space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_setup_mpin">Set 4-Digit Quick mPIN</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-key absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="password" id="setupMpinInput" maxlength="4" oninput="this.value=this.value.replace(/[^0-9]/g,'')" placeholder="••••" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-center text-lg text-white outline-none focus:border-purple-500 transition tracking-widest">
+                    </div>
+                </div>
+            </div>
 
-window.toggleRiderDutyShiftStatus = async function() {
-    if (!S.riderId || !auth.currentUser) return alert("❌ সেশন যাচাই হয়নি!");
-    if (S.isDutyToggling) return;
+            <div id="mpinLoginFormFields" class="hidden space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1" data-i18n="lbl_enter_mpin">Enter Quick Access mPIN</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-key absolute left-3.5 top-3.5 text-slate-500 text-xs"></i>
+                        <input type="password" id="loginMpinInput" maxlength="4" oninput="this.value=this.value.replace(/[^0-9]/g,'')" placeholder="••••" class="w-full bg-[#172033] border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 font-mono text-center text-lg text-white outline-none focus:border-purple-500 transition tracking-widest">
+                    </div>
+                </div>
+                <div class="text-center">
+                    <button type="button" onclick="switchToStandardLogin()" class="text-[10px] text-purple-400 underline cursor-pointer" data-i18n="btn_login_pass_instead">Login with Password Instead</button>
+                </div>
+            </div>
 
-    const prevDuty = S.isOnDuty !== false;
-    const nextDuty = !prevDuty;
+            <button id="authGatewaySubmitBtn" onclick="executeRiderSessionAuthentication()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-3 rounded-xl text-xs uppercase tracking-wider transition shadow-lg shadow-purple-950/50 cursor-pointer" data-i18n="btn_verify_mount">Verify & Mount Panel</button>
+        </div>
+    </div>
 
-    if (!nextDuty) {
-        const okOff = confirm("আপনি কি ডেলিভারি স্ট্যাটাস OFF করতে চান?
+    <!-- 🛠️ SERVER MAINTENANCE MODE OVERLAY -->
+    <div id="riderMaintenanceOverlay" class="hidden fixed inset-0 bg-slate-950/95 z-[99999] flex items-center justify-center p-6">
+        <div class="w-full max-w-sm bg-[#111827] border border-purple-500/30 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+            <div class="w-16 h-16 mx-auto rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-400 flex items-center justify-center text-3xl">
+                <i class="fa-solid fa-screwdriver-wrench"></i>
+            </div>
+            <h2 class="text-lg font-black text-white tracking-tight" data-i18n="maint_title">Server Maintenance</h2>
+            <p id="riderMaintenanceMsg" class="text-xs text-slate-300 leading-relaxed">We are upgrading 5 Star Bazaar servers. Please check back shortly.</p>
+            <button type="button" onclick="refreshRiderAppControlOnDemand()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-black text-xs py-3 rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> <span data-i18n="maint_retry">Retry Connection</span>
+            </button>
+        </div>
+    </div>
 
-OFF করলে অ্যাডমিন ও সেলারের অর্ডার অ্যাসাইন লিস্টে আপনাকে দেখাবে না (হাইড হয়ে থাকবে)।");
-        if (!okOff) return;
-    }
+    <!-- 🛵 MAIN RIDER CORE PANEL APP -->
+    <div id="riderCorePanelApp" class="hidden">
 
-    S.isDutyToggling = true;
-    S.isOnDuty = nextDuty;
-    window.syncRiderDutyButtonUI();
+        <div id="riderTopHudHeaderBar" class="bg-[#0F1524] px-4 py-3 sticky top-0 z-40 border-b border-slate-800 shadow-xl flex justify-between items-center">
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 bg-[#040d1d] border border-amber-400/50 rounded-full flex items-center justify-center shadow-md overflow-hidden shrink-0">
+                    <img src="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png" alt="5 Star Rider Logo" class="block w-full h-full shrink-0 object-cover object-center" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';">
+                    <i class="fa-solid fa-motorcycle text-purple-400 text-lg" style="display:none;"></i>
+                </div>
+                <div>
+                    <h1 id="hudActiveAgentName" class="text-sm font-black text-white uppercase tracking-wider">Rider Agent</h1>
+                    <button id="dutyShiftStatusToggleBtn" onclick="toggleRiderDutyShiftStatus()" class="text-[10px] font-mono font-bold flex items-center gap-1 text-emerald-400 cursor-pointer">
+                        <span id="dutyShiftDot" class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> <span id="dutyShiftText" data-i18n="duty_on">ON DUTY (Active)</span>
+                    </button>
+                </div>
+            </div>
 
-    const homeBtn = document.getElementById("homeDutySwitchBtn");
-    const profBtn = document.getElementById("profileDutySwitchBtn");
-    if (homeBtn) homeBtn.disabled = true;
-    if (profBtn) profBtn.disabled = true;
+            <div class="flex items-center gap-1.5">
+                <button type="button" onclick="window.initRiderPushNotifications(true)" title="Push Job Alerts" class="w-7 h-7 bg-slate-800 border border-slate-700 rounded-lg flex items-center justify-center cursor-pointer">
+                    <i id="hudRiderPushBellIcon" class="fa-regular fa-bell-slash text-slate-500 text-xs"></i>
+                </button>
+                <button type="button" onclick="toggleHighContrastDisplayMode()" title="Contrast Mode" class="w-7 h-7 bg-slate-800 border border-slate-700 text-amber-400 rounded-lg flex items-center justify-center text-xs cursor-pointer">
+                    <i class="fa-solid fa-sun"></i>
+                </button>
+                <span id="hudActiveAgentId" class="text-[9px] font-mono font-bold bg-[#172033] border border-slate-700 px-2 py-1 rounded-xl text-purple-400 max-w-[95px] truncate">ID: N/A</span>
+            </div>
+        </div>
 
-    try {
-        const nowTs = Date.now();
-        await update(ref(db, `riders/${S.riderId}`), {
-            onDuty: nextDuty,
-            isAvailable: nextDuty,
-            availabilityStatus: nextDuty ? "ONLINE" : "OFFLINE",
-            dutyUpdatedAt: nowTs,
-            lastSeen: nowTs
-        });
-        alert(nextDuty
-            ? "🟢 ডেলিভারি স্ট্যাটাস ON করা হয়েছে! এখন অ্যাডমিন ও সেলার লিস্টে আপনাকে দেখাবে এবং নতুন অর্ডার পাবেন।"
-            : "🔴 ডেলিভারি স্ট্যাটাস OFF করা হয়েছে! আপনি এখন অ্যাডমিন ও সেলারের অ্যাসাইন লিস্ট থেকে হাইড আছেন।");
-    } catch (err) {
-        // ডাটাবেস আপডেট ব্যর্থ হলে আগের স্ট্যাটাসে ফিরিয়ে নেবে
-        S.isOnDuty = prevDuty;
-        window.syncRiderDutyButtonUI();
-        alert("❌ স্ট্যাটাস আপডেট ব্যর্থ হয়েছে (ইন্টারনেট চেক করুন): " + (err && err.message ? err.message : err));
-    } finally {
-        S.isDutyToggling = false;
-        if (homeBtn) homeBtn.disabled = false;
-        if (profBtn) profBtn.disabled = false;
-        if (typeof window.processAndRenderRiderEngine === "function") {
-            window.processAndRenderRiderEngine();
-        }
-    }
-};
+        <div id="riderStatsPerformanceBoard" class="p-4 pb-0 space-y-3">
+            <!-- 🟢🔴 HOME PAGE DELIVERY AVAILABILITY ON/OFF SWITCH -->
+            <div id="homeDutyToggleCard" class="bg-[#0F1524] border border-emerald-500/35 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-3 transition-all">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span id="homeDutyStatusDot" class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+                    <div class="min-w-0">
+                        <h3 id="homeDutyStatusTitle" class="text-xs font-black text-emerald-400 tracking-wide truncate">ডেলিভারি চালু (ON DUTY)</h3>
+                        <p id="homeDutyStatusSub" class="text-[10px] text-slate-400 leading-snug">অ্যাডমিন ও সেলারের লিস্টে আপনাকে দেখাচ্ছে</p>
+                    </div>
+                </div>
+                <button type="button" id="homeDutySwitchBtn" onclick="toggleRiderDutyShiftStatus()" aria-label="Toggle Delivery Availability" class="shrink-0 flex items-center gap-2 bg-slate-950/80 border border-emerald-500/40 px-2.5 py-1.5 rounded-full cursor-pointer transition">
+                    <span id="homeDutySwitchLabel" class="text-[10px] font-mono font-black text-emerald-400">ON</span>
+                    <span id="homeDutySwitchTrack" class="w-10 h-5 rounded-full bg-emerald-500 relative transition-colors flex items-center px-0.5">
+                        <span id="homeDutySwitchKnob" class="w-4 h-4 rounded-full bg-white shadow transform translate-x-5 transition-transform"></span>
+                    </span>
+                </button>
+            </div>
 
-// =========================================================================
-// 2. PROFILE & SCREEN ROUTER (FIXED HEADER ID + FULL POPSTATE STACK)
-// =========================================================================
-export function syncAgentProfileMetadata() {
-    const r = S.profile || {};
-    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
-    setTxt("hudActiveAgentName", r.name || "Rider Agent");
-    setTxt("hudActiveAgentId", "ID: " + (S.riderId || "N/A"));
-    setTxt("profileNodeName", r.name || "Rider Agent");
-    setTxt("profileNodeId", "ID: " + (S.riderId || "N/A"));
-    setTxt("profileNodePhone", r.phone || "N/A");
-    setTxt("profileNodeVehicle", r.vehicleNumber || "N/A");
-    setTxt("profileNodeAddress", r.address || "N/A");
+            <div class="bg-gradient-to-br from-[#111625] to-[#161129] border border-slate-800 rounded-2xl p-4 shadow-xl">
+                <div class="flex justify-between items-center mb-2">
+                    <h3 class="text-[11px] font-black text-slate-400 uppercase tracking-wider"><i class="fa-solid fa-chart-pie text-purple-400 mr-1"></i> <span data-i18n="perf_board_title">Today's Performance Board</span></h3>
+                    <span id="boardLiveClock" class="text-[9px] font-mono font-bold bg-slate-950 text-purple-400 px-2 py-0.5 rounded-md border border-slate-800">Live Tracker</span>
+                </div>
 
-    // Admin-controlled KYC Passport Photo (Read-Only)
-    const photoUrl = String(r.photoUrl || "").trim();
-    const avatarImg = document.getElementById("profileNodeAvatarImg");
-    const avatarFallback = document.getElementById("profileNodeAvatarFallback");
-    const verifiedBadge = document.getElementById("profileNodeVerifiedTag");
-    if (avatarImg && avatarFallback) {
-        if (photoUrl && /^https?:\/\//i.test(photoUrl)) {
-            avatarImg.src = photoUrl;
-            avatarImg.style.display = "block";
-            avatarFallback.style.display = "none";
-            if (verifiedBadge) verifiedBadge.classList.remove("hidden");
-        } else {
-            avatarImg.removeAttribute("src");
-            avatarImg.style.display = "none";
-            avatarFallback.style.display = "inline-block";
-            if (verifiedBadge) verifiedBadge.classList.add("hidden");
-        }
-    }
+                <div class="space-y-1 mb-2">
+                    <div class="flex justify-between text-[10px] font-bold text-slate-300">
+                        <span data-i18n="daily_target_lbl">Daily Target Progress</span>
+                        <span id="boardProgressPercent" class="text-emerald-400 font-mono">0%</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full border border-slate-900 overflow-hidden">
+                        <div id="boardProgressBar" class="bg-gradient-to-r from-purple-500 to-emerald-400 h-full w-0 transition-all duration-500 rounded-full"></div>
+                    </div>
+                </div>
 
-    const fee03 = r.fee_0_3kg || r.perDeliveryFee || 10;
-    const feeAbove3 = r.fee_above_3kg || 20;
-    setTxt("payoutRateDisplay", `Slab: 0-3KG (₹${fee03}) | 3KG+ (₹${feeAbove3})`);
-}
+                <div id="dailyIncentiveBannerBox" class="bg-purple-950/40 border border-purple-900/50 p-1.5 rounded-xl mb-3 text-[9px] font-mono text-purple-300 text-center flex items-center justify-between px-3">
+                    <span>🎁 <strong>Daily Incentive:</strong> 15 Deliveries</span>
+                    <span id="incentiveStatusBadge" class="text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">₹50 Bonus Lock</span>
+                </div>
 
-window.switchRiderPanelScreen = function(screenId, btnEl, isBack = false) {
-    S.currentScreen = screenId;
-    if (!isBack) history.pushState({ screen: screenId }, "");
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-slate-950/40 border border-slate-900 rounded-xl p-2">
+                        <p class="text-[8px] text-slate-500 uppercase font-bold" data-i18n="stat_assigned">Assigned</p>
+                        <h4 id="boardStatAssigned" class="text-sm font-mono font-black text-slate-200 mt-0.5">0</h4>
+                    </div>
+                    <div class="bg-slate-950/40 border border-slate-900 rounded-xl p-2">
+                        <p class="text-[8px] text-slate-500 uppercase font-bold" data-i18n="stat_in_transit">In Transit</p>
+                        <h4 id="boardStatTransit" class="text-sm font-mono font-black text-amber-400 mt-0.5">0</h4>
+                    </div>
+                    <div class="bg-emerald-950/10 border border-emerald-900/20 rounded-xl p-2">
+                        <p class="text-[8px] text-emerald-500 uppercase font-bold" data-i18n="stat_successful">Successful</p>
+                        <h4 id="boardStatDelivered" class="text-sm font-mono font-black text-emerald-400 mt-0.5">0</h4>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-    document.querySelectorAll(".rider-screen").forEach(s => s.classList.add("hidden"));
-    document.getElementById(screenId + "View")?.classList.remove("hidden");
+        <main class="p-4" id="riderMainContainer">
 
-    // Fixed HUD Header ID match (riderTopHudHeaderBar)
-    const hudHeader = document.getElementById("riderTopHudHeaderBar");
-    const perfBoard = document.getElementById("riderStatsPerformanceBoard");
-    const showTopBoard = screenId === "tasks";
-    if (hudHeader) hudHeader.classList.toggle("hidden", !showTopBoard);
-    if (perfBoard) perfBoard.classList.toggle("hidden", !showTopBoard);
+            <!-- 📋 TASK LIST VIEW -->
+            <div id="tasksView" class="rider-screen space-y-4">
+                <div class="flex justify-between items-center pl-1 gap-2">
+                    <h2 class="text-xs font-black text-amber-400 uppercase tracking-wider truncate"><i class="fa-solid fa-bell animate-pulse mr-1"></i> <span data-i18n="hdr_task_queue">Assigned Task Queue</span></h2>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="openBarcodeScannerModal('PICKUP')" class="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-qrcode"></i> <span data-i18n="btn_scan_pickup">Scan Pickup</span>
+                        </button>
+                        <button onclick="openBarcodeScannerModal('DELIVERY')" class="bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-camera"></i> <span data-i18n="btn_scan_delivery">Scan Delivery</span>
+                        </button>
+                        <button onclick="switchRiderPanelScreen('history', null)" class="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-clock-rotate-left text-[9px]"></i>
+                        </button>
+                    </div>
+                </div>
+                <div id="assignedJobsContainer" class="space-y-4"></div>
+            </div>
 
-    document.querySelectorAll(".rider-nav-btn").forEach(b => b.classList.remove("active-nav"));
-    if (btnEl) {
-        btnEl.classList.add("active-nav");
-    } else {
-        const navMap = { tasks: 0, activeJob: 1, sellers: 2, wallet: 3, profile: 4 };
-        const btns = document.querySelectorAll(".rider-nav-btn");
-        if (navMap[screenId] !== undefined && btns[navMap[screenId]]) {
-            btns[navMap[screenId]].classList.add("active-nav");
-        }
-    }
+            <!-- 🚚 ACTIVE JOB VIEW -->
+            <div id="activeJobView" class="rider-screen hidden space-y-4">
+                <h2 class="text-xs font-black text-purple-400 uppercase tracking-wider pl-1"><i class="fa-solid fa-route mr-1"></i> <span data-i18n="hdr_active_jobs">Active Shipments In Transit</span></h2>
+                <div id="activeHandoverContainer" class="space-y-4"></div>
+            </div>
 
-    if (screenId === "withdrawHistory") {
-        renderWalletLedgerHistory();
-    }
-};
+            <!-- 🏪 SELLERS LOAD VIEW -->
+            <div id="sellersView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-amber-400 uppercase tracking-wider"><i class="fa-solid fa-store mr-1"></i> <span data-i18n="hdr_sellers_load">Store Inventory Load Charts</span></h2>
+                    <span class="text-[9px] font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-500">Logistics Hub</span>
+                </div>
+                <div id="sellerLoadMetricsContainer" class="space-y-3"></div>
+            </div>
 
-window.toggleRiderPayoutInputsLayout = function(method) {
-    document.getElementById("riderUpiFormWrapper")?.classList.toggle("hidden", method !== "UPI");
-    document.getElementById("riderBankFormWrapper")?.classList.toggle("hidden", method !== "BANK");
-};
+            <!-- 💰 WALLET VIEW -->
+            <div id="walletView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-emerald-400 uppercase tracking-wider"><i class="fa-solid fa-wallet mr-1"></i> <span data-i18n="hdr_wallet">Secure Finance Wallet</span></h2>
+                </div>
 
-// =========================================================================
-// 3. WALLET LEDGER, CASH HANDOVER & PAYOUT DISPATCH (RULES-COMPLIANT)
-// =========================================================================
-function escapeWalletHtml(val) {
-    return String(val || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
-function pruneSyncedLocalWithdrawals(dbHistory) {
-    if (!dbHistory || typeof dbHistory !== "object" || !S.localPendingWithdrawals) return;
-    Object.keys(S.localPendingWithdrawals).forEach((localKey) => {
-        if (Object.prototype.hasOwnProperty.call(dbHistory, localKey)) {
-            delete S.localPendingWithdrawals[localKey];
-        }
-    });
-}
-
-export function renderWalletLedgerHistory() {
-    const container = document.getElementById("riderPayoutHistoryLogs");
-    if (!container) return;
-    container.innerHTML = "";
-
-    const mergedMap = new Map();
-    const addMap = (obj) => {
-        if (!obj || typeof obj !== "object") return;
-        Object.keys(obj).forEach(k => {
-            const w = obj[k];
-            if (w && typeof w === "object") {
-                const uniq = String(w.withdrawalId || k);
-                mergedMap.set(uniq, { ...w, key: k });
-            }
-        });
-    };
-    addMap(S.localPendingWithdrawals);
-    addMap(S.profile.withdrawalHistory);
-
-    const mergedLogsList = Array.from(mergedMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-
-    if (mergedLogsList.length === 0) {
-        container.innerHTML = `<p class="text-[10px] text-slate-600 font-sans text-center py-6">${t("empty_withdraw")}</p>`;
-        return;
-    }
-
-    mergedLogsList.forEach(w => {
-        const rawStatus = String(w.status || "Pending").trim();
-        const statusLower = rawStatus.toLowerCase();
-        let currentPayoutStatus = rawStatus || "Pending";
-        let badgeStyle = "bg-amber-500/10 text-amber-400 border border-amber-500/20";
-        if (statusLower === "approved" || statusLower === "success" || statusLower === "successful" || statusLower === "completed") {
-            badgeStyle = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
-            currentPayoutStatus = "Success";
-        } else if (statusLower === "rejected" || statusLower === "failed" || statusLower === "cancelled") {
-            badgeStyle = "bg-red-500/10 text-red-400 border border-red-500/20";
-        }
-
-        const logDateObject = new Date(w.timestamp || Date.now());
-        const formattedDateStr = escapeWalletHtml(w.date || logDateObject.toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" }));
-        const formattedTimeStr = escapeWalletHtml(w.time || logDateObject.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-
-        let paymentMethodDetailsHtml = "";
-        if (w.method === "UPI") {
-            paymentMethodDetailsHtml = `<span class="text-sky-400 font-mono text-[9px] uppercase">UPI ID: ${escapeWalletHtml(w.upiId || "N/A")}</span>`;
-        } else if (w.method === "CASH_HANDOVER") {
-            paymentMethodDetailsHtml = `<span class="text-amber-400 font-mono text-[9px] uppercase"><i class="fa-solid fa-hand-holding-dollar"></i> Physical Cash Handover Desk Settlement</span>`;
-        } else {
-            paymentMethodDetailsHtml = `
-                <div class="text-[9px] text-slate-400 font-mono flex flex-col space-y-0.5 text-left">
-                    <span>Holder: ${escapeWalletHtml(w.holderName || "N/A")}</span>
-                    <span class="text-emerald-400">Acc: ${escapeWalletHtml(w.accountNumber || "N/A")}</span>
-                    <span class="text-amber-400">IFSC: ${escapeWalletHtml(w.ifsc || "N/A")}</span>
-                    <span class="text-slate-400 truncate">Bank: ${escapeWalletHtml(w.bankName || "N/A")}</span>
-                </div>`;
-        }
-
-        const displayTypeTitle = w.method === "CASH_HANDOVER" ? "Cash Handover Request" : `${escapeWalletHtml(w.method || "Payout")} Payout Request`;
-        const safeTxnId = escapeWalletHtml(w.withdrawalId || w.key);
-        const safeAmt = escapeWalletHtml(w.amount);
-
-        container.innerHTML += `
-            <div class="bg-slate-950 rounded-xl border border-slate-900 transition duration-200" onclick="toggleWalletAccordionItemDisplay(this)">
-                <div class="p-2.5 flex justify-between items-center text-xs cursor-pointer select-none">
-                    <div class="flex items-center gap-2">
-                        <i class="fa-solid fa-chevron-down text-slate-600 text-[10px] accordion-chevron"></i>
+                <div class="bg-gradient-to-br from-[#111827] to-[#25133B] border border-purple-500/30 rounded-2xl p-4 shadow-xl">
+                    <div class="flex justify-between items-center">
                         <div>
-                            <p class="font-mono text-slate-300 font-bold">${displayTypeTitle}</p>
-                            <p class="text-[8px] text-purple-400 font-bold tracking-wide font-mono mt-0.5">TXN ID: ${safeTxnId}</p>
+                            <p class="text-[9px] uppercase tracking-wider text-purple-300 font-bold" data-i18n="lbl_net_earnings">Rider Net Earnings</p>
+                            <h3 id="walletRiderEarning" class="text-xl font-black text-emerald-400 font-mono mt-0.5">₹0.00</h3>
+                            <p id="payoutRateDisplay" class="text-[9px] text-slate-400 mt-1 font-mono">Weight Slab Active Rates Applied</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-[8px] text-slate-500 uppercase" data-i18n="lbl_cod_hand">Cash Collected (COD)</p>
+                            <h4 id="walletRiderCashInHand" class="text-sm font-bold text-amber-400 font-mono">₹0.00</h4>
+                            <button onclick="requestCashHandoverToAdmin()" class="mt-1 text-[8px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded transition hover:bg-amber-500/30 cursor-pointer" data-i18n="btn_admin_handover">Admin Handover</button>
                         </div>
                     </div>
-                    <div class="text-right">
-                        <p class="font-mono font-black text-slate-100">₹${safeAmt}</p>
-                        <span class="text-[8px] px-1 py-0.5 rounded font-bold uppercase ${badgeStyle}">${escapeWalletHtml(currentPayoutStatus)}</span>
+
+                    <div class="mt-4 bg-slate-950/60 p-3 rounded-xl border border-slate-900 space-y-2.5 text-xs">
+                        <div class="flex justify-between items-center border-b border-slate-900 pb-1.5">
+                            <span class="text-[10px] font-bold text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-money-bill-transfer"></i> <span data-i18n="lbl_payout_router">Local Payout Router</span></span>
+                            <select id="riderPayoutMethodSelector" onchange="toggleRiderPayoutInputsLayout(this.value)" class="bg-[#172033] border border-slate-700 text-[9px] font-bold text-slate-300 p-0.5 rounded outline-none cursor-pointer">
+                                <option value="UPI">BHIM / UPI Pay</option>
+                                <option value="BANK">Bank Account Wire</option>
+                            </select>
+                        </div>
+
+                        <input type="number" id="payoutRiderAmount" placeholder="Amount to settle (₹)" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-white outline-none">
+
+                        <div id="riderUpiFormWrapper">
+                            <input type="text" id="payoutRiderUpiId" placeholder="Enter UPI Virtual ID" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-sky-400 outline-none">
+                        </div>
+
+                        <div id="riderBankFormWrapper" class="hidden space-y-2">
+                            <input type="text" id="payoutRiderBankHolder" placeholder="Account Holder Legal Name" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 text-white outline-none">
+                            <div class="grid grid-cols-2 gap-2">
+                                <input type="text" id="payoutRiderBankAcc" placeholder="Account Number" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-emerald-400 outline-none">
+                                <input type="text" id="payoutRiderBankIfsc" placeholder="IFSC Routing Code" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 font-mono text-amber-400 uppercase outline-none">
+                            </div>
+                            <input type="text" id="payoutRiderBankName" placeholder="Bank Identity / Branch Location" class="w-full bg-[#172033] border border-slate-700 rounded-lg p-2 text-white outline-none">
+                        </div>
+
+                        <button onclick="executeRiderWithdrawalDispatchPipeline()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 rounded-lg text-[11px] uppercase transition shadow-md cursor-pointer" data-i18n="btn_dispatch_payout">Dispatch Settlement Req</button>
                     </div>
                 </div>
-                <div class="dropdown-content bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 space-y-1.5">
-                    <div class="text-[10px] font-sans text-slate-400 border-b border-slate-900/40 pb-1 flex flex-col gap-0.5">
-                        <p><i class="fa-solid fa-calendar-days mr-1 text-[9px]"></i> <strong>তারিখ:</strong> ${formattedDateStr}</p>
-                        <p><i class="fa-solid fa-clock mr-1 text-[9px]"></i> <strong>সময়:</strong> ${formattedTimeStr}</p>
+
+                <div class="w-full mt-2">
+                    <button onclick="switchRiderPanelScreen('withdrawHistory', null)" class="w-full p-3.5 bg-[#0F1524] hover:bg-[#151c33] border border-slate-800 text-purple-400 hover:text-purple-300 rounded-xl flex items-center justify-between text-xs font-black uppercase tracking-wider transition-all shadow-md cursor-pointer">
+                        <span><i class="fa-solid fa-receipt mr-1"></i> <span data-i18n="btn_withdraw_ledger">Withdrawal History Logs Ledger</span></span>
+                        <div class="flex items-center gap-1 text-[10px] text-slate-400 font-mono font-medium lowercase">
+                            expand <i class="fa-solid fa-expand text-[9px] text-purple-400 ml-0.5"></i>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 👤 PROFILE, VERIFIED PASSPORT PHOTO, PUSH ALERTS & 3-LANGUAGE SWITCHER VIEW -->
+            <div id="profileView" class="rider-screen hidden space-y-3.5">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-id-card-clip mr-1"></i> <span data-i18n="hdr_profile">Agent Profile Console</span></h2>
+                    <span id="profileHeaderLiveDot" class="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse border border-emerald-400/40"></span>
+                </div>
+
+                <div class="bg-[#0F1524] border border-slate-800 p-5 rounded-2xl text-center space-y-4 shadow-xl">
+                    <div class="relative w-24 h-24 mx-auto">
+                        <div class="w-24 h-24 bg-purple-600/10 border-2 border-purple-500/40 rounded-full flex items-center justify-center text-purple-400 text-3xl overflow-hidden shadow-lg shadow-purple-950/60">
+                            <img id="profileNodeAvatarImg" alt="Rider Photo" class="block w-full h-full shrink-0 object-cover object-top" style="display:none;" onerror="this.style.display='none'; document.getElementById('profileNodeAvatarFallback').style.display='inline-block';">
+                            <i id="profileNodeAvatarFallback" class="fa-solid fa-user-gear"></i>
+                        </div>
+                        <span id="profileAvatarLiveDot" class="absolute bottom-0.5 right-1 w-4 h-4 bg-emerald-500 border-2 border-[#0F1524] rounded-full"></span>
                     </div>
-                    <div class="flex flex-col space-y-1 text-left bg-slate-900/20 p-2 rounded-lg border border-slate-900/40">
-                        <p class="text-[8px] font-bold text-purple-400 uppercase tracking-wider">Transaction Account Parameters</p>
-                        ${paymentMethodDetailsHtml}
+
+                    <div>
+                        <h3 id="profileNodeName" class="text-base font-black text-white">Loading Agent...</h3>
+                        <div class="flex items-center justify-center gap-1.5 mt-1">
+                            <p id="profileNodeId" class="text-[10px] font-mono text-purple-400">ID: N/A</p>
+                            <span id="profileNodeVerifiedTag" class="hidden text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"><i class="fa-solid fa-circle-check mr-0.5"></i> Verified ID</span>
+                        </div>
+                    </div>
+
+                    <div class="text-left text-xs font-mono text-slate-400 space-y-2.5 bg-slate-950/50 p-4 rounded-xl border border-slate-900">
+                        <p class="flex justify-between border-b border-slate-900/60 pb-1.5"><span><i class="fa-solid fa-phone text-slate-600 mr-2"></i><span data-i18n="lbl_contact">Contact</span></span> <span id="profileNodePhone" class="text-slate-200">N/A</span></p>
+                        <p class="flex justify-between border-b border-slate-900/60 pb-1.5"><span><i class="fa-solid fa-truck text-slate-600 mr-2"></i><span data-i18n="lbl_vehicle">Vehicle</span></span> <span id="profileNodeVehicle" class="text-slate-200">N/A</span></p>
+                        <p class="flex flex-col gap-1"><span><i class="fa-solid fa-map-pin text-slate-600 mr-2"></i><span data-i18n="lbl_address">Base Address</span></span> <span id="profileNodeAddress" class="text-slate-300 font-sans text-[11px] bg-slate-900/40 p-1.5 rounded mt-0.5">N/A</span></p>
                     </div>
                 </div>
-            </div>`;
-    });
-}
 
-function hasPendingWithdrawalOfType(filterFn) {
-    // DB-তে আপডেট হয়ে যাওয়া লোকাল এন্ট্রি আগে পরিষ্কার করে তবেই পেন্ডিং চেক করবে
-    pruneSyncedLocalWithdrawals(S.profile.withdrawalHistory);
-    const mergedMap = new Map();
-    const addMap = (obj) => {
-        if (!obj || typeof obj !== "object") return;
-        Object.keys(obj).forEach((k) => {
-            const w = obj[k];
-            if (w && typeof w === "object") {
-                mergedMap.set(String(w.withdrawalId || k), w);
-            }
-        });
-    };
-    addMap(S.localPendingWithdrawals);
-    addMap(S.profile.withdrawalHistory);
+                <!-- 🟢🔴 PROFILE PAGE DELIVERY AVAILABILITY ON/OFF SWITCH -->
+                <div id="profileDutyToggleCard" class="bg-[#0F1524] border border-emerald-500/35 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl transition-all">
+                    <div class="flex items-start gap-3 min-w-0 text-left">
+                        <div id="profileDutyIconWrap" class="text-emerald-400 text-lg w-5 text-center pt-0.5"><i class="fa-solid fa-power-off"></i></div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-xs font-black text-white">Delivery Availability</span>
+                                <span id="profileDutyBadge" class="text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">ONLINE / ON</span>
+                            </div>
+                            <p id="profileDutySub" class="text-[10px] text-slate-400 mt-0.5 leading-snug">অসুস্থ বা ব্যস্ত থাকলে OFF করে রাখুন — অ্যাডমিন ও সেলারের লিস্ট থেকে হাইড হয়ে থাকবে</p>
+                        </div>
+                    </div>
+                    <button type="button" id="profileDutySwitchBtn" onclick="toggleRiderDutyShiftStatus()" aria-label="Toggle Delivery Availability" class="shrink-0 flex items-center gap-1.5 bg-slate-950/80 border border-emerald-500/40 px-2.5 py-1.5 rounded-full cursor-pointer transition">
+                        <span id="profileDutySwitchLabel" class="text-[10px] font-mono font-black text-emerald-400">ON</span>
+                        <span id="profileDutySwitchTrack" class="w-10 h-5 rounded-full bg-emerald-500 relative transition-colors flex items-center px-0.5">
+                            <span id="profileDutySwitchKnob" class="w-4 h-4 rounded-full bg-white shadow transform translate-x-5 transition-transform"></span>
+                        </span>
+                    </button>
+                </div>
 
-    for (const w of mergedMap.values()) {
-        const stLower = String(w.status || "").trim().toLowerCase();
-        if (stLower === "pending" && filterFn(w)) {
-            return true;
-        }
-    }
-    return false;
-}
+                <!-- 🔔 BACKGROUND JOB PUSH ALERTS CARD -->
+                <div class="bg-[#0F1524] border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl">
+                    <div class="flex items-start gap-3 min-w-0 text-left">
+                        <div class="text-purple-400 text-lg w-5 text-center pt-0.5"><i class="fa-solid fa-bell"></i></div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-xs font-black text-white" data-i18n="push_title">Background Job Push Alerts</span>
+                                <span id="riderPushStatusBadge" class="text-[9px] font-black px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700" data-i18n="push_off">OFF</span>
+                            </div>
+                            <p class="text-[10px] text-slate-400 mt-0.5 leading-snug" data-i18n="push_sub">Get instant New & Tatkal delivery alerts even when phone is locked</p>
+                        </div>
+                    </div>
+                    <button type="button" id="btnEnableRiderPush" onclick="window.initRiderPushNotifications(true)" class="shrink-0 bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-xl text-[10px] font-black cursor-pointer transition shadow" data-i18n="btn_enable_push">Enable Alerts</button>
+                </div>
 
-window.requestCashHandoverToAdmin = async function() {
-    if (!S.riderId || !auth.currentUser) return alert("❌ সেশন যাচাই হয়নি!");
-    if (S.isCashHandoverSubmitting) return;
+                <!-- 🌐 3-LANGUAGE SWITCHER CARD -->
+                <div class="bg-[#0F1524] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+                    <div onclick="document.getElementById('riderLangCollapseBox').classList.toggle('hidden'); document.getElementById('riderLangArrowIcon').classList.toggle('rotate-180');" class="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-all">
+                        <div class="flex items-center gap-3">
+                            <div class="text-purple-400 text-lg w-5 text-center"><i class="fa-solid fa-language"></i></div>
+                            <span class="text-xs font-black text-white" data-i18n="lbl_language_card">App Language / ভাষা পরিবর্তন</span>
+                        </div>
+                        <i id="riderLangArrowIcon" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200"></i>
+                    </div>
+                    <div id="riderLangCollapseBox" class="hidden p-3.5 bg-slate-950/60 border-t border-slate-800 flex gap-2.5">
+                        <button type="button" onclick="changeRiderLanguage('en')" id="btnRiderLangEn" class="flex-1 py-2 rounded-lg text-xs font-black border border-purple-500/60 bg-purple-500/20 text-purple-300 cursor-pointer text-center transition">English</button>
+                        <button type="button" onclick="changeRiderLanguage('bn')" id="btnRiderLangBn" class="flex-1 py-2 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer text-center transition">বাংলা</button>
+                        <button type="button" onclick="changeRiderLanguage('hi')" id="btnRiderLangHi" class="flex-1 py-2 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer text-center transition">हिंदी</button>
+                    </div>
+                </div>
 
-    const rawCash = parseFloat(document.getElementById("walletRiderCashInHand")?.innerText.replace(/[^0-9.]/g, "") || "0");
-    const currentCash = Number.isFinite(rawCash) ? Math.round(rawCash * 100) / 100 : 0;
-    if (currentCash <= 0) return alert("❌ সেটেল করার মতো কোনো ক্যাশ বা সিওডি কালেকশন নেই!");
+                <button onclick="executeRiderSessionTermination()" class="w-full bg-red-950/30 border border-red-900/40 text-red-400 font-black py-3 rounded-xl text-xs uppercase tracking-wider hover:bg-red-900/20 transition cursor-pointer flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-power-off text-[11px]"></i> <span data-i18n="btn_logout">Log Out Shift</span>
+                </button>
+            </div>
 
-    if (hasPendingWithdrawalOfType(w => w.method === "CASH_HANDOVER")) {
-        return alert("❌ আপনার একটি ক্যাশ হ্যান্ডওভার রিকোয়েস্ট ইতিমধ্যেই পেন্ডিং রয়েছে! অ্যাডমিন কনফার্ম করার পর আবার পাঠাতে পারবেন।");
-    }
+            <!-- 📜 HISTORY VIEWS -->
+            <div id="historyView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-purple-400 uppercase tracking-wider"><i class="fa-solid fa-clock-rotate-left mr-1"></i> <span data-i18n="hdr_history">Lifetime History Ledger</span></h2>
+                    <button onclick="switchRiderPanelScreen('tasks', null)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer" data-i18n="btn_back_hub">Back to Hub</button>
+                </div>
+                <div id="homeScreenDeliveryHistoryLogs" class="space-y-2.5"></div>
+            </div>
 
-    if (!confirm(`আপনি কি ₹${currentCash} এর সম্পূর্ণ ক্যাশ কালেকশনটি জমা দেওয়ার জন্য অ্যাডমিন প্যানেলে রিকোয়েস্ট পাঠাতে চান?`)) return;
+            <div id="withdrawHistoryView" class="rider-screen hidden space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3 pl-1">
+                    <h2 class="text-sm font-black text-emerald-400 uppercase tracking-wider"><i class="fa-solid fa-money-bill-transfer mr-1"></i> <span data-i18n="hdr_payout_history">Payout & Handover History Logs</span></h2>
+                    <button onclick="switchRiderPanelScreen('wallet', null)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer" data-i18n="btn_back_wallet">Back to Wallet</button>
+                </div>
+                <div id="riderPayoutHistoryLogs" class="space-y-2.5"></div>
+            </div>
 
-    S.isCashHandoverSubmitting = true;
-    const now = new Date();
-    const newReqKey = push(ref(db, "withdrawals")).key;
-    const handoverPayload = {
-        withdrawalId: newReqKey,
-        sellerId: S.riderId,
-        ownerUid: auth.currentUser.uid,
-        userType: "Rider_Cash",
-        shopName: (S.profile.name || "Rider") + " (Rider Cash)",
-        amount: currentCash,
-        method: "CASH_HANDOVER",
-        status: "Pending",
-        date: now.toLocaleDateString("en-IN"),
-        time: now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        timestamp: Date.now()
-    };
+        </main>
 
-    try {
-        await set(ref(db, `withdrawals/${newReqKey}`), handoverPayload);
-        await set(ref(db, `riders/${S.riderId}/withdrawalHistory/${newReqKey}`), handoverPayload);
-        S.localPendingWithdrawals[newReqKey] = handoverPayload;
-        renderWalletLedgerHistory();
-        alert("🎉 Success! ক্যাশ হ্যান্ডওভার রিকোয়েস্ট পাঠানো হয়েছে। অ্যাডমিন কনফার্ম করলে ক্যাশ ব্যালেন্স ক্লিয়ার হবে।");
-    } catch (err) {
-        alert("❌ Error: " + (err && err.message ? err.message : err));
-    } finally {
-        S.isCashHandoverSubmitting = false;
-    }
-};
+        <!-- 🔒 PHONEPE WEBHOOK-VERIFIED ON-SPOT COD QR MODAL (ZERO MANUAL OVERRIDE!) -->
+        <div id="dynamicUpiQrModalOverlay" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[200] flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-sky-500/40 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl text-center relative">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                    <h4 class="text-xs font-black text-sky-400 uppercase tracking-wider"><i class="fa-solid fa-shield-halved mr-1"></i> <span data-i18n="qr_modal_title">PhonePe Verified On-Spot Pay</span></h4>
+                    <button type="button" onclick="closeDynamicUpiQrModal()" class="text-slate-400 hover:text-white text-sm cursor-pointer">✕</button>
+                </div>
 
-window.executeRiderWithdrawalDispatchPipeline = async function() {
-    if (!S.riderId || !auth.currentUser) return alert("❌ সেশন যাচাই হয়নি!");
-    if (S.isPayoutSubmitting) return;
+                <!-- QR Viewport (Shown while awaiting PhonePe Webhook) -->
+                <div id="phonePeQrViewportWrap" class="space-y-3">
+                    <div class="bg-white p-3 rounded-2xl w-52 h-52 mx-auto flex items-center justify-center shadow-inner border-2 border-sky-400 relative">
+                        <div id="phonePeQrLoadingSpinner" class="text-slate-500 flex flex-col items-center gap-2">
+                            <i class="fa-solid fa-spinner fa-spin text-2xl text-sky-600"></i>
+                            <span class="text-[10px] font-bold">Generating PhonePe QR...</span>
+                        </div>
+                        <img id="generatedUpiQrImg" src="" alt="PhonePe Payment QR" class="hidden w-full h-full object-contain">
+                    </div>
 
-    const rawAmt = parseFloat(document.getElementById("payoutRiderAmount")?.value);
-    const amt = Number.isFinite(rawAmt) ? Math.round(rawAmt * 100) / 100 : NaN;
-    const method = document.getElementById("riderPayoutMethodSelector")?.value || "UPI";
+                    <div class="font-mono space-y-1">
+                        <p class="text-[10px] text-slate-400 leading-snug" data-i18n="qr_scan_hint">Customer scans QR or taps WhatsApp link to pay via PhonePe / UPI</p>
+                        <h3 id="qrModalAmountDisplay" class="text-xl font-black text-emerald-400">₹0.00</h3>
+                        <p id="qrModalTargetUpiDisplay" class="text-[9px] text-sky-300 bg-slate-950 p-1.5 rounded border border-slate-800">Official PhonePe Gateway</p>
+                    </div>
+                </div>
 
-    if (isNaN(amt) || amt <= 0) return alert("❌ সঠিক এমাউন্ট লিখুন!");
-    if (amt > S.netEarnedBalance) return alert("❌ আপনার ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই!");
+                <!-- 🟢 INSTANT PHONEPE WEBHOOK VERIFIED SUCCESS CARD -->
+                <div id="phonePeQrSuccessBanner" class="hidden bg-emerald-950/60 border-2 border-emerald-500/60 rounded-2xl p-5 space-y-2.5 shadow-xl">
+                    <div class="w-16 h-16 bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 rounded-full flex items-center justify-center mx-auto text-3xl">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                    <h3 class="text-base font-black text-emerald-400 tracking-wide uppercase" data-i18n="qr_success_title">PAYMENT SUCCESSFUL!</h3>
+                    <p id="phonePeSuccessAmtText" class="text-2xl font-mono font-black text-white">₹0.00</p>
+                    <p class="text-[10px] text-emerald-300 font-bold" data-i18n="qr_success_sub">Verified directly by PhonePe Webhook / Gateway</p>
+                    <p id="phonePeSuccessTxnText" class="text-[10px] font-mono text-slate-300 bg-slate-950/70 py-1 px-2 rounded border border-emerald-500/30">Txn ID: ---</p>
+                </div>
 
-    if (hasPendingWithdrawalOfType(w => w.userType === "Rider" && w.method !== "CASH_HANDOVER")) {
-        return alert("❌ আপনার একটি উইথড্রয়াল রিকোয়েস্ট ইতিমধ্যেই পেন্ডিং রয়েছে! অ্যাডমিন কনফার্ম করার পর নতুন রিকোয়েস্ট পাঠাতে পারবেন।");
-    }
+                <!-- Live PhonePe Webhook Status Bar -->
+                <div id="upiPayLiveStatusTracker" class="text-[11px] font-mono py-1.5 px-2 bg-slate-950/70 rounded-xl border border-slate-800">
+                    <span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin"></i> Waiting for PhonePe Webhook...</span>
+                </div>
 
-    const now = new Date();
-    const newReqKey = push(ref(db, "withdrawals")).key;
-    const payoutPayload = {
-        withdrawalId: newReqKey,
-        sellerId: S.riderId,
-        ownerUid: auth.currentUser.uid,
-        userType: "Rider",
-        shopName: (S.profile.name || "Rider") + " (Rider)",
-        amount: amt,
-        method,
-        timestamp: Date.now(),
-        date: now.toLocaleDateString("en-IN"),
-        time: now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        status: "Pending"
-    };
+                <!-- Controls (NO Manual Override Button — Only Real PhonePe Official Page, Share Link & Status Check) -->
+                <div class="pt-2 border-t border-slate-800 space-y-2">
+                    <button type="button" id="btnProceedOtpAfterPhonePe" onclick="proceedToOtpFromPhonePeModal()" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-lg cursor-pointer transition" data-i18n="qr_proceed_otp">Proceed to Deliver OTP</button>
 
-    if (method === "UPI") {
-        const upi = document.getElementById("payoutRiderUpiId")?.value.trim() || "";
-        if (!upi || !/^[^\s@]+@[^\s@]+$/.test(upi)) return alert("❌ সঠিক UPI ID প্রদান করুন (স্পেস ছাড়া, যেমন name@upi)!");
-        payoutPayload.upiId = upi;
-    } else {
-        const holder = document.getElementById("payoutRiderBankHolder")?.value.trim() || "";
-        const acc = document.getElementById("payoutRiderBankAcc")?.value.trim() || "";
-        const ifsc = (document.getElementById("payoutRiderBankIfsc")?.value.trim() || "").toUpperCase();
-        const bName = document.getElementById("payoutRiderBankName")?.value.trim() || "";
-        if (!holder || !acc || !ifsc || !bName) return alert("❌ ব্যাংকের সমস্ত তথ্য সঠিকভাবে দিন!");
-        if (ifsc.length !== 11) return alert("❌ IFSC কোড অবশ্যই ১১ অক্ষরের হতে হবে!");
-        payoutPayload.holderName = holder;
-        payoutPayload.accountNumber = acc;
-        payoutPayload.ifsc = ifsc;
-        payoutPayload.bankName = bName;
-    }
+                    <button type="button" id="btnOpenPhonePeOfficialPage" onclick="openOfficialPhonePeCheckoutPage()" class="w-full bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/50 font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-up-right-from-square text-xs"></i> <span>Open PhonePe Official Page (QR / Pay)</span>
+                    </button>
 
-    S.isPayoutSubmitting = true;
-    try {
-        await set(ref(db, `withdrawals/${newReqKey}`), payoutPayload);
-        await set(ref(db, `riders/${S.riderId}/withdrawalHistory/${newReqKey}`), payoutPayload);
-        S.localPendingWithdrawals[newReqKey] = payoutPayload;
-        renderWalletLedgerHistory();
-        alert("🟢 উইথড্রয়াল রিকোয়েস্ট অ্যাডমিন প্যানেলে পাঠানো হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে সেটেলমেন্ট সম্পন্ন হবে।");
-        ["payoutRiderAmount", "payoutRiderUpiId", "payoutRiderBankHolder", "payoutRiderBankAcc", "payoutRiderBankIfsc", "payoutRiderBankName"].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.value = "";
-        });
-    } catch (err) {
-        alert("❌ উইথড্রয়াল এরর: " + (err && err.message ? err.message : err));
-    } finally {
-        S.isPayoutSubmitting = false;
-    }
-};
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="btnSharePhonePeLink" onclick="sharePhonePePaymentLinkWhatsApp()" class="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1 transition">
+                            <i class="fa-brands fa-whatsapp text-sm"></i> <span data-i18n="qr_share_wa">Share Link</span>
+                        </button>
+                        <button type="button" id="btnRecheckPhonePeStatus" onclick="recheckPhonePeCodStatusNow(false)" class="bg-sky-600 hover:bg-sky-700 text-white font-black py-2 rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1 transition shadow">
+                            <i class="fa-solid fa-rotate"></i> <span data-i18n="qr_recheck_btn">Check PhonePe Status</span>
+                        </button>
+                    </div>
 
-// =========================================================================
-// 4. RIDER BACKGROUND PUSH NOTIFICATIONS (WEB FCM + ANDROID APK + SERVER API)
-// =========================================================================
-window.updateRiderPushStatusUI = function(isActive) {
-    const badge = document.getElementById("riderPushStatusBadge");
-    const btn = document.getElementById("btnEnableRiderPush");
-    const hudBell = document.getElementById("hudRiderPushBellIcon");
-    if (badge) {
-        badge.innerText = isActive ? t("push_active") : t("push_off");
-        badge.className = isActive
-            ? "text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-            : "text-[9px] font-black px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700";
-    }
-    if (btn) {
-        btn.innerText = isActive ? "✓ " + t("push_active") : t("btn_enable_push");
-        btn.className = isActive
-            ? "shrink-0 bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-xl text-[10px] font-black cursor-pointer transition"
-            : "shrink-0 bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-xl text-[10px] font-black cursor-pointer transition shadow";
-    }
-    if (hudBell) {
-        hudBell.className = isActive ? "fa-solid fa-bell text-emerald-400 text-xs" : "fa-regular fa-bell-slash text-slate-500 text-xs";
-    }
-};
+                    <button type="button" onclick="closeDynamicUpiQrModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer transition" data-i18n="qr_close">Close</button>
+                </div>
+            </div>
+        </div>
 
-async function saveRiderFcmTokenToServer(tokenStr, platformName = "web") {
-    const clean = String(tokenStr || "").trim();
-    if (!clean || !S.riderId) return { ok: false, error: "Missing riderId or token" };
+        <!-- 📷 CAMERA LIVE BARCODE & QR SCANNER MODAL -->
+        <div id="barcodeScannerModalOverlay" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-amber-500/40 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl text-center">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                    <h4 class="text-xs font-black text-amber-400 uppercase tracking-wider"><i class="fa-solid fa-camera mr-1"></i> Live Camera Pickup Scanner</h4>
+                    <button type="button" onclick="closeBarcodeScannerModal()" class="text-slate-400 hover:text-white text-sm cursor-pointer">✕</button>
+                </div>
 
-    let okServer = false;
-    let okRtdb = false;
-    let lastErr = "";
+                <div class="bg-slate-950 border-2 border-dashed border-amber-500/50 rounded-2xl p-3 space-y-3 overflow-hidden">
+                    <div id="interactiveCameraScannerView" class="w-full h-48 bg-slate-900 rounded-xl overflow-hidden flex flex-col items-center justify-center relative gap-2">
+                        <button id="startLiveCameraFeedBtn" onclick="triggerInteractiveCameraScanner()" class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-2 rounded-xl text-xs font-bold transition hover:bg-amber-500/30 flex items-center gap-1.5 cursor-pointer shadow">
+                            <i class="fa-solid fa-camera text-sm"></i> 📷 Open Camera Scanner
+                        </button>
+                        <span id="cameraFeedLoadingText" class="text-[10px] text-slate-500 hidden animate-pulse"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Starting Camera Feed...</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400">পার্সেলের উপরে থাকা কিউআর/বারকোড ক্যামেরায় ধরুন বা ম্যানুয়াল টাইপ করুন</p>
+                    <input type="text" id="manualScanOrderInput" placeholder="ENTER ORDER ID (E.G., BZR-123456)" class="w-full bg-[#172033] border border-slate-700 rounded-xl p-2.5 text-center font-mono text-xs text-amber-400 outline-none uppercase font-bold">
+                </div>
 
-    try {
-        const res = await fetch(RIDER_API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                action: "registerRiderToken",
-                riderId: S.riderId,
-                token: clean,
-                riderName: S.profile?.name || S.riderId,
-                platform: platformName,
-                device: navigator.userAgent
-            })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) okServer = true;
-        else lastErr = data.error || data.message || `HTTP ${res.status}`;
-    } catch (e) {
-        lastErr = e && e.message ? e.message : "Network error";
-    }
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeBarcodeScannerModal()" class="flex-1 bg-slate-800 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer" data-i18n="btn_cancel">Cancel</button>
+                    <button type="button" id="btnSubmitScannedOrderAction" onclick="submitScannedParcelPickupStatus()" class="flex-1 bg-amber-500 text-slate-950 font-black py-2 rounded-xl text-xs shadow-lg cursor-pointer">Confirm Pickup</button>
+                </div>
+            </div>
+        </div>
 
-    if (auth.currentUser) {
-        const subKey = platformName.includes("android") ? "android" : "web";
-        try {
-            await set(ref(db, `rider_fcm_tokens/${S.riderId}/${subKey}`), {
-                token: clean,
-                riderId: S.riderId,
-                riderName: S.profile?.name || S.riderId,
-                platform: platformName,
-                device: navigator.userAgent,
-                lastUpdated: Date.now()
+        <!-- 🎯 SCANNED ORDER DETAILS POPUP MODAL -->
+        <div id="scannedOrderDetailsModalOverlay" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div id="scannedOrderCardContent" class="w-full max-w-sm"></div>
+        </div>
+
+        <!-- 🔐 SECURE HANDOVER OTP MODAL -->
+        <div id="otpValidationOverlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-purple-500/30 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl">
+                <div class="text-center">
+                    <div class="w-11 h-11 bg-purple-600/10 rounded-full flex items-center justify-center mx-auto mb-2 text-purple-400 text-base border border-purple-500/20"><i class="fa-solid fa-shield-halved"></i></div>
+                    <h4 class="text-xs font-black text-white uppercase tracking-wider" data-i18n="otp_title">Secure Handover Verification</h4>
+                    <p class="text-[10px] text-slate-400 mt-1" data-i18n="otp_sub">Enter Customer's 4-Digit Security OTP</p>
+                </div>
+                <input type="number" id="secureOtpInput" placeholder="Enter OTP" class="w-full bg-[#1A2333] border border-slate-700 rounded-xl p-2.5 text-center text-xl font-mono text-emerald-400 font-bold tracking-widest outline-none">
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeSecureOtpModal()" class="flex-1 bg-slate-800 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer" data-i18n="btn_cancel">Cancel</button>
+                    <button type="button" onclick="executeFinalSecureDeliverySubmit()" class="flex-1 bg-purple-600 text-white font-black py-2 rounded-xl text-xs shadow-lg cursor-pointer" data-i18n="btn_verify_dispatch">Verify & Complete</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ⚠️ FAILED DELIVERY REASON MODAL -->
+        <div id="failedDeliveryReasonOverlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-[#111827] border border-red-500/30 p-5 rounded-2xl max-w-sm w-full space-y-4 shadow-2xl">
+                <div class="text-center">
+                    <div class="w-11 h-11 bg-red-600/10 rounded-full flex items-center justify-center mx-auto mb-2 text-red-400 text-base border border-red-500/20"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <h4 class="text-xs font-black text-white uppercase tracking-wider" data-i18n="fail_title">Delivery Failure Breakup</h4>
+                    <p class="text-[10px] text-slate-400 mt-1" data-i18n="fail_sub">Select the exact reason for delivery failure</p>
+                </div>
+                <div class="space-y-2">
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Customer Not Picking Up Call" class="accent-red-500" onclick="toggleRescheduleDateInputBox(false)" checked>
+                        <span>Customer Not Picking Up Call / No Answer</span>
+                    </label>
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Customer Refused Package" class="accent-red-500" onclick="toggleRescheduleDateInputBox(false)">
+                        <span>Customer Refused to Accept Package</span>
+                    </label>
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Wrong or Incomplete Address" class="accent-red-500" onclick="toggleRescheduleDateInputBox(false)">
+                        <span>Wrong Address / Customer Not at Location</span>
+                    </label>
+                    <label class="block bg-[#1A2333] border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-red-500/40 transition flex items-center gap-2.5 text-xs text-slate-200">
+                        <input type="radio" name="failedReasonRadio" value="Reschedule Requested" class="accent-red-500" onclick="toggleRescheduleDateInputBox(true)">
+                        <span>Customer Requested Reschedule Date</span>
+                    </label>
+                </div>
+
+                <div id="rescheduleDateInputWrapper" class="hidden space-y-1 pt-1">
+                    <label class="text-[9px] uppercase tracking-wider font-bold text-amber-400 pl-1">Select Preferred Delivery Date</label>
+                    <input type="date" id="rescheduledTargetDateInput" class="w-full bg-[#172033] border border-amber-500/40 rounded-xl p-2 text-xs font-mono text-white outline-none">
+                </div>
+
+                <div class="flex gap-2 pt-1">
+                    <button type="button" onclick="closeFailedDeliveryReasonModal()" class="flex-1 bg-slate-800 text-slate-300 font-bold py-2 rounded-xl text-xs cursor-pointer" data-i18n="btn_cancel">Cancel</button>
+                    <button type="button" onclick="executeFinalFailedDeliveryStatusSubmit()" class="flex-1 bg-red-600 text-white font-black py-2 rounded-xl text-xs shadow-lg cursor-pointer" data-i18n="btn_submit_issue">Submit Issue</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM NAVIGATION BAR -->
+        <div class="fixed bottom-0 left-0 right-0 bg-[#0F1524] border-t border-slate-800 shadow-2xl flex justify-around py-2.5 px-0.5 z-40">
+            <button onclick="switchRiderPanelScreen('tasks', this)" class="rider-nav-btn flex flex-col items-center text-[9px] active-nav text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-boxes-packing text-base"></i><span data-i18n="nav_tasks">Task List</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('activeJob', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-motorcycle text-base"></i><span data-i18n="nav_active">Active Job</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('sellers', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-store text-base"></i><span data-i18n="nav_sellers">Sellers</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('wallet', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-wallet text-base"></i><span data-i18n="nav_wallet">Wallet</span>
+            </button>
+            <button onclick="switchRiderPanelScreen('profile', this)" class="rider-nav-btn flex flex-col items-center text-[9px] text-slate-400 gap-1 cursor-pointer">
+                <i class="fa-solid fa-id-card-clip text-base"></i><span data-i18n="nav_profile">Profile</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- PWA SERVICE WORKER AUTO-REGISTRATION -->
+    <script>
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", function () {
+                navigator.serviceWorker.register("./firebase-messaging-sw.js").catch(function () {});
             });
-            okRtdb = true;
-        } catch (e) {
-            if (!lastErr) lastErr = e && e.message ? e.message : "RTDB write denied";
         }
-    }
+    </script>
 
-    const ok = okServer || okRtdb;
-    if (ok) {
-        try { localStorage.setItem(`bazaar_rider_fcm_${S.riderId}`, clean); } catch (e) {}
-        window.updateRiderPushStatusUI(true);
-    } else {
-        window.updateRiderPushStatusUI(false);
-    }
-    return { ok, error: ok ? "" : lastErr };
-}
-
-window.onNativeFcmToken = function(rawToken) {
-    const clean = String(rawToken || "").trim();
-    if (!clean) return;
-    window.__earlyRiderNativeFcm = clean;
-    saveRiderFcmTokenToServer(clean, "android_apk");
-};
-
-window.initRiderPushNotifications = async function(interactive = false) {
-    if (!S.riderId) return;
-
-    if (window.BazaarNativeFcm && typeof window.BazaarNativeFcm.postMessage === "function") {
-        try {
-            if (window.__earlyRiderNativeFcm) {
-                const r = await saveRiderFcmTokenToServer(window.__earlyRiderNativeFcm, "android_apk");
-                if (interactive) {
-                    alert(r.ok
-                        ? `🟢 ব্যাকগ্রাউন্ড জব পুশ অ্যালার্ট চালু ও সেভ হয়েছে! (ID: ${S.riderId})`
-                        : `⚠️ টোকেন সেভ ব্যর্থ: ${r.error}`);
-                }
-            }
-            window.BazaarNativeFcm.postMessage("GET_TOKEN");
-            return;
-        } catch (e) {}
-    }
-
-    if (!("Notification" in window)) {
-        window.updateRiderPushStatusUI(false);
-        if (interactive) alert("⚠️ এই ব্রাউজারে পুশ নোটিফিকেশন সাপোর্ট নেই।");
-        return;
-    }
-
-    if (Notification.permission !== "granted") {
-        window.updateRiderPushStatusUI(false);
-        if (!interactive) return;
-        const perm = await Notification.requestPermission();
-        if (perm !== "granted") {
-            alert("⚠️ নোটিফিকেশন পারমিশন দেওয়া হয়নি। Chrome Settings থেকে Notifications Allow করুন।");
-            return;
-        }
-    }
-
-    if (!messaging || !navigator.serviceWorker) {
-        window.updateRiderPushStatusUI(false);
-        if (interactive) alert("⚠️ Firebase Messaging / Service Worker সাপোর্ট নেই।");
-        return;
-    }
-
-    try {
-        const reg = await navigator.serviceWorker.register("./firebase-messaging-sw.js");
-        await navigator.serviceWorker.ready;
-        const token = await getToken(messaging, {
-            serviceWorkerRegistration: reg,
-            vapidKey: FCM_VAPID_KEY
-        });
-        if (!token) {
-            window.updateRiderPushStatusUI(false);
-            if (interactive) alert("❌ FCM টোকেন তৈরি হয়নি। রাইডার রিপোর রুটে firebase-messaging-sw.js আপলোড করা আছে কি না চেক করুন।");
-            return;
-        }
-
-        const saveRes = await saveRiderFcmTokenToServer(token, "web");
-        if (saveRes.ok) {
-            if (interactive) {
-                alert(`🟢 ব্যাকগ্রাউন্ড জব পুশ অ্যালার্ট চালু হয়েছে!\nরাইডার আইডি: ${S.riderId}\nফোন বন্ধ থাকলেও নতুন ডেলিভারি ও তৎকাল অ্যালার্ট পাবেন।`);
-            }
-        } else {
-            if (interactive) alert(`❌ টোকেন সেভ হয়নি: ${saveRes.error}`);
-        }
-    } catch (e) {
-        window.updateRiderPushStatusUI(false);
-        if (interactive) {
-            alert(`❌ পুশ অ্যালার্ট এরর:\n${e && e.message ? e.message : e}\n\nনিশ্চিত করুন রাইডার রিপোর রুটে firebase-messaging-sw.js রয়েছে।`);
-        }
-    }
-};
-
-// =========================================================================
-// 5. SERVER-VERIFIED FIREBASE AUTH LOGIN + 4-DIGIT mPIN + LIFECYCLE
-// =========================================================================
-function initializeLiveDatabaseSyncPipelines() {
-    if (!S.riderId) return;
-    S.isLoggedIn = true;
-
-    let savedLang = "en";
-    try { savedLang = localStorage.getItem(`bazaar_rider_lang_${S.riderId}`) || S.profile.lang || "en"; } catch (e) {}
-    window.applyRiderLanguageToUI(savedLang);
-
-    if (typeof S.profile.onDuty === "boolean") S.isOnDuty = S.profile.onDuty;
-    else if (typeof S.profile.isAvailable === "boolean") S.isOnDuty = S.profile.isAvailable;
-    else S.isOnDuty = true;
-
-    syncAgentProfileMetadata();
-    window.syncRiderDutyButtonUI();
-    window.initRiderPushNotifications(false);
-
-    // 1. Live Rider profile + withdrawalHistory listener
-    if (typeof S.unsubs.riderProfile === "function") {
-        try { S.unsubs.riderProfile(); } catch (e) {}
-    }
-    S.unsubs.riderProfile = onValue(ref(db, `riders/${S.riderId}`), (snap) => {
-        if (!snap.exists()) return;
-        S.profile = snap.val() || {};
-
-        // অ্যাডমিন লাইভ সেশন চলাকালীন রাইডার ব্লক/সাসপেন্ড করলে তাৎক্ষণিক লগআউট
-        const liveStatus = String(S.profile.status || "").trim().toLowerCase();
-        if (liveStatus === "blocked" || liveStatus === "suspended") {
-            alert("⛔ আপনার রাইডার অ্যাকাউন্টটি অ্যাডমিন থেকে ব্লক/সাসপেন্ড করা হয়েছে।");
-            window.executeRiderSessionTermination(true);
-            return;
-        }
-
-        // অ্যাডমিন থেকে আপডেট হওয়া উইথড্রয়ালগুলো লোকাল পেন্ডিং ক্যাশ থেকে পরিষ্কার করা
-        pruneSyncedLocalWithdrawals(S.profile.withdrawalHistory);
-
-        if (typeof S.profile.onDuty === "boolean") S.isOnDuty = S.profile.onDuty;
-        else if (typeof S.profile.isAvailable === "boolean") S.isOnDuty = S.profile.isAvailable;
-        if (S.profile.lang && S.profile.lang !== S.lang) {
-            try { localStorage.setItem(`bazaar_rider_lang_${S.riderId}`, S.profile.lang); } catch (e) {}
-            window.applyRiderLanguageToUI(S.profile.lang);
-        }
-        syncAgentProfileMetadata();
-        window.syncRiderDutyButtonUI();
-        renderWalletLedgerHistory();
-        if (typeof window.processAndRenderRiderEngine === "function") {
-            window.processAndRenderRiderEngine();
-        }
-    });
-
-    // 2. Filtered Rider Orders & Public Sellers pipelines
-    bindFilteredRiderOrderPipelines();
-}
-
-function mountAuthenticatedApplicationPanel() {
-    document.getElementById("authGatekeeperOverlay").className = "hidden";
-    document.getElementById("riderCorePanelApp")?.classList.remove("hidden");
-    initializeLiveDatabaseSyncPipelines();
-}
-
-function switchToStandardLogin() {
-    const titleEl = document.getElementById("authPortalTitle");
-    const descEl = document.getElementById("authPortalDesc");
-    if (titleEl) titleEl.innerText = t("auth_title");
-    if (descEl) descEl.innerText = t("auth_desc");
-
-    document.getElementById("standardLoginFormFields")?.classList.remove("hidden");
-    document.getElementById("mpinSetupFormFields")?.classList.add("hidden");
-    document.getElementById("mpinLoginFormFields")?.classList.add("hidden");
-
-    const btn = document.getElementById("authGatewaySubmitBtn");
-    if (btn) {
-        btn.innerText = t("btn_verify_mount");
-        btn.setAttribute("onclick", "executeRiderSessionAuthentication()");
-    }
-}
-window.switchToStandardLogin = switchToStandardLogin;
-
-function switchToMpinSetup() {
-    document.getElementById("authPortalTitle").innerText = "Setup Quick mPIN";
-    document.getElementById("authPortalDesc").innerText = "পরবর্তী সময়ে দ্রুত অ্যাপ খোলার জন্য ৪-ডিজিটের পিন কোড সেট করুন";
-    document.getElementById("standardLoginFormFields")?.classList.add("hidden");
-    document.getElementById("mpinSetupFormFields")?.classList.remove("hidden");
-    document.getElementById("mpinLoginFormFields")?.classList.add("hidden");
-
-    const btn = document.getElementById("authGatewaySubmitBtn");
-    if (btn) {
-        btn.innerText = t("btn_save_mpin");
-        btn.setAttribute("onclick", "executeRegisterNewMpinPipeline()");
-    }
-}
-
-function switchToMpinLogin() {
-    document.getElementById("authPortalTitle").innerText = "Quick Access Unlock";
-    document.getElementById("authPortalDesc").innerText = "আপনার ৪-ডিজিটের গোপন mPIN দিয়ে সিকিউর সেশন আনলক করুন";
-    document.getElementById("standardLoginFormFields")?.classList.add("hidden");
-    document.getElementById("mpinSetupFormFields")?.classList.add("hidden");
-    document.getElementById("mpinLoginFormFields")?.classList.remove("hidden");
-
-    const btn = document.getElementById("authGatewaySubmitBtn");
-    if (btn) {
-        btn.innerText = t("btn_unlock_session");
-        btn.setAttribute("onclick", "executeMpinVerificationPipeline()");
-    }
-}
-
-window.executeRiderSessionAuthentication = async function() {
-    const phoneOrId = document.getElementById("authGatewayPhone")?.value.trim() || "";
-    const passInput = document.getElementById("authGatewayPassword")?.value.trim() || "";
-    if (!phoneOrId || !passInput) return alert("❌ মোবাইল নম্বর/আইডি এবং পাসওয়ার্ড দুটিই দিন!");
-
-    const btn = document.getElementById("authGatewaySubmitBtn");
-    if (btn) { btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Verifying...`; }
-
-    try {
-        // 1. Server-side Admin SDK credential verification + Firebase Auth provisioning
-        const res = await fetch(RIDER_API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                action: "verifyRiderLogin",
-                phoneOrId,
-                password: passInput
-            })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success || !data.riderId || !data.authEmail) {
-            throw new Error(data.error || data.message || "ভুল মোবাইল নম্বর অথবা পাসওয়ার্ড!");
-        }
-
-        // 2. Sign into Firebase Auth natively (unlocks all RTDB rules cleanly!)
-        const fbPass = passInput.length >= 6 ? passInput : (passInput + "_bzr_rider_auth");
-        await signInWithEmailAndPassword(auth, data.authEmail, fbPass);
-
-        S.riderId = data.riderId;
-        S.profile = data.riderProfile || {};
-
-        localStorage.setItem("bazaarRiderSessionId", S.riderId);
-        localStorage.setItem("bazaarRiderLastVerifyTime", Date.now().toString());
-
-        let switchedToMpin = false;
-        const persistentMpinCheck = localStorage.getItem("bazaarRiderMpinCode");
-        if (!persistentMpinCheck) {
-            switchedToMpin = true;
-            switchToMpinSetup();
-        } else {
-            mountAuthenticatedApplicationPanel();
-        }
-        if (btn) {
-            btn.disabled = false;
-            if (!switchedToMpin) btn.innerText = t("btn_verify_mount");
-        }
-    } catch (err) {
-        alert("❌ লগইন ব্যর্থ: " + (err && err.message ? err.message : err));
-        if (btn) {
-            btn.disabled = false;
-            btn.innerText = t("btn_verify_mount");
-        }
-    }
-};
-
-window.executeRegisterNewMpinPipeline = function() {
-    const pinVal = document.getElementById("setupMpinInput")?.value.trim() || "";
-    if (pinVal.length !== 4 || isNaN(pinVal)) {
-        return alert("❌ দয়া করে ৪-ডিজিটের সঠিক সংখ্যা দিন!");
-    }
-    localStorage.setItem("bazaarRiderMpinCode", pinVal);
-    localStorage.setItem("bazaarRiderMpinTimestamp", Date.now().toString());
-    localStorage.setItem("bazaarRiderLastVerifyTime", Date.now().toString());
-    alert("🟢 আপনার দ্রুত লগইন mPIN সফলভাবে সেট করা হয়েছে!");
-    mountAuthenticatedApplicationPanel();
-};
-
-window.executeMpinVerificationPipeline = function() {
-    const inputPin = document.getElementById("loginMpinInput")?.value.trim() || "";
-    const referencePin = localStorage.getItem("bazaarRiderMpinCode");
-    if (inputPin !== referencePin) {
-        return alert("❌ ভুল mPIN কোড! সঠিক কোড দিন বা পাসওয়ার্ড ব্যবহার করুন।");
-    }
-
-    const proceedMpin = (fbUser) => {
-        if (!fbUser) {
-            alert("⚠️ সেশন রিনিউ করার জন্য একবার পাসওয়ার্ড দিয়ে লগইন করুন।");
-            switchToStandardLogin();
-            return;
-        }
-        localStorage.setItem("bazaarRiderLastVerifyTime", Date.now().toString());
-        mountAuthenticatedApplicationPanel();
-    };
-
-    if (auth.currentUser) proceedMpin(auth.currentUser);
-    else {
-        const unsub = onAuthStateChanged(auth, (fbUser) => {
-            unsub();
-            proceedMpin(fbUser);
-        });
-    }
-};
-
-window.executeRiderSessionTermination = function(isForcedSilent = false) {
-    Object.keys(S.unsubs).forEach(k => {
-        const entry = S.unsubs[k];
-        if (typeof entry === "function") {
-            try { entry(); } catch (e) {}
-            S.unsubs[k] = null;
-        } else if (Array.isArray(entry)) {
-            entry.forEach((fn) => {
-                if (typeof fn === "function") {
-                    try { fn(); } catch (e) {}
-                }
-            });
-            S.unsubs[k] = [];
-        }
-    });
-    if (S.qrPollTimer) { clearInterval(S.qrPollTimer); S.qrPollTimer = null; }
-    stopAndCleanupCameraEngineOnly();
-
-    S.riderId = "";
-    S.isLoggedIn = false;
-    S.profile = {};
-    S.ordersByDeliveryId = {};
-    S.ordersByRiderId = {};
-    S.ordersCache = {};
-    S.localPendingWithdrawals = {};
-    S.isCashHandoverSubmitting = false;
-    S.isPayoutSubmitting = false;
-    S.isDutyToggling = false;
-
-    localStorage.removeItem("bazaarRiderSessionId");
-    localStorage.removeItem("bazaarRiderLastVerifyTime");
-    signOut(auth).catch(() => {});
-
-    ["authGatewayPhone", "authGatewayPassword", "setupMpinInput", "loginMpinInput"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = "";
-    });
-
-    document.getElementById("riderCorePanelApp")?.classList.add("hidden");
-    const gate = document.getElementById("authGatekeeperOverlay");
-    if (gate) gate.className = "fixed inset-0 bg-[#090D16] z-50 flex items-center justify-center p-4";
-
-    window.applyRiderLanguageToUI("en");
-    switchToStandardLogin();
-    if (!isForcedSilent) {
-        alert("🔒 আপনার শিফট সেশন নিরাপদে বন্ধ করা হয়েছে।");
-    }
-};
-
-function evaluatePersistedSecuritySessionState() {
-    S.isLoggedIn = false;
-    window.applyRiderLanguageToUI("en");
-
-    const persistedId = localStorage.getItem("bazaarRiderSessionId");
-    const savedMpin = localStorage.getItem("bazaarRiderMpinCode");
-    const mpinTs = localStorage.getItem("bazaarRiderMpinTimestamp");
-    const lastVerifyTs = localStorage.getItem("bazaarRiderLastVerifyTime");
-    const now = Date.now();
-
-    if (!persistedId) {
-        switchToStandardLogin();
-        return;
-    }
-
-    if (mpinTs && (now - parseInt(mpinTs, 10) > 30 * 24 * 60 * 60 * 1000)) {
-        localStorage.removeItem("bazaarRiderMpinCode");
-        localStorage.removeItem("bazaarRiderMpinTimestamp");
-        localStorage.removeItem("bazaarRiderSessionId");
-        alert("🔒 আপনার ৩০ দিনের mPIN-এর মেয়াদ শেষ হয়েছে! পাসওয়ার্ড দিয়ে আবার লগইন করুন।");
-        switchToStandardLogin();
-        return;
-    }
-
-    S.riderId = persistedId;
-    if (lastVerifyTs && (now - parseInt(lastVerifyTs, 10) > 24 * 60 * 60 * 1000)) {
-        if (savedMpin) switchToMpinLogin();
-        else switchToStandardLogin();
-        return;
-    }
-
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
-        unsub();
-        if (!fbUser) {
-            switchToStandardLogin();
-            return;
-        }
-        get(ref(db, `riders/${S.riderId}`)).then((snap) => {
-            if (snap.exists()) {
-                S.profile = snap.val() || {};
-                mountAuthenticatedApplicationPanel();
-            } else {
-                switchToStandardLogin();
-            }
-        }).catch(() => switchToStandardLogin());
-    });
-}
-
-// =========================================================================
-// 6. HARDWARE BACK BUTTON (POPSTATE) MODAL & SCREEN STACK
-// =========================================================================
-window.addEventListener("popstate", (event) => {
-    const modals = [
-        "dynamicUpiQrModalOverlay",
-        "barcodeScannerModalOverlay",
-        "scannedOrderDetailsModalOverlay",
-        "otpValidationOverlay",
-        "failedDeliveryReasonOverlay"
-    ];
-    for (const id of modals) {
-        const el = document.getElementById(id);
-        if (el && !el.classList.contains("hidden")) {
-            if (id === "dynamicUpiQrModalOverlay") window.closeDynamicUpiQrModal();
-            else if (id === "barcodeScannerModalOverlay") window.closeBarcodeScannerModal();
-            else if (id === "scannedOrderDetailsModalOverlay") window.closeScannedOrderCardModal();
-            else el.classList.add("hidden");
-            return;
-        }
-    }
-
-    if (S.riderId && S.currentScreen !== "tasks") {
-        if (S.currentScreen === "withdrawHistory") {
-            window.switchRiderPanelScreen("wallet", null, true);
-        } else {
-            window.switchRiderPanelScreen("tasks", null, true);
-        }
-    }
-});
-
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", evaluatePersistedSecuritySessionState);
-} else {
-    evaluatePersistedSecuritySessionState();
-}
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v39) -->
+    <script type="module" src="js/tasks.js?v=39"></script>
+    <script type="module" src="js/wallet-profile.js?v=39"></script>
+</body>
+</html>
