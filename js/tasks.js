@@ -71,36 +71,26 @@ export function bindFilteredRiderOrderPipelines() {
 // =========================================================================
 // 2. ACCEPT / PASS-DROP, CALL, WHATSAPP, MAPS & ACCORDION
 // =========================================================================
+const riderToPaise = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
+const riderFromPaise = (p) => { const n = Number(p); return Number.isFinite(n) ? Number((Math.round(n) / 100).toFixed(2)) : 0; };
+
 window.executeAppActionAcceptanceRouter = function(orderKey, statusTarget) {
     const o = S.ordersCache[orderKey];
     if (o && o.status === "Awaiting Payment") {
         return alert("⏳ কাস্টমারের পেমেন্ট এখনো কনফার্ম হয়নি!");
     }
 
-    if (statusTarget === "Pending") {
-        if (confirm("আপনি কি নিশ্চিত যে এই অর্ডার জবটি পাস বা ড্রপ করতে চান?")) {
-            update(ref(db, `orders/${orderKey}`), {
-                riderId: "",
-                assignedRiderId: "",
-                deliveryId: "",
-                courierId: "",
-                riderRejected: true,
-                rejectedByRiderId: String(S.riderId).trim().toUpperCase(),
-                rejectedAt: Date.now(),
-                lastUpdated: Date.now()
-            }).then(() => {
-                alert("⚠️ অর্ডার জবটি পাস/ড্রপ করা হয়েছে। অ্যাডমিন প্যানেলে এজেন্ট রিসেট করা হলো।");
-            }).catch((err) => {
-                alert("❌ ড্রপ আপডেট ব্যর্থ হয়েছে: " + err.message);
-            });
-        }
-    } else {
-        const patch = { status: statusTarget, lastUpdated: Date.now() };
-        if (statusTarget === "Out For Delivery" || statusTarget === "Replace Out for Delivery") {
-            patch.pickedUpFromSellerAt = Date.now();
-        }
-        update(ref(db, `orders/${orderKey}`), patch).catch(err => alert("❌ আপডেট এরর: " + err.message));
+    // 🔒 Strict Policy: Riders cannot cancel or reject assigned orders
+    const blockedLower = String(statusTarget || "").toLowerCase().trim();
+    if (blockedLower === "pending" || blockedLower === "cancelled" || blockedLower === "rejected" || blockedLower === "unsuccessful") {
+        return alert("🔒 রাইডার কোনো অর্ডার ক্যানসেল বা রিজেক্ট করতে পারবেন না। ডেলিভারিতে সমস্যা হলে কারণ উল্লেখ করে Delivery Failed রিপোর্ট দিন।");
     }
+
+    const patch = { status: statusTarget, lastUpdated: Date.now() };
+    if (statusTarget === "Out For Delivery" || statusTarget === "Replace Out for Delivery") {
+        patch.pickedUpFromSellerAt = Date.now();
+    }
+    update(ref(db, `orders/${orderKey}`), patch).catch(err => alert("❌ আপডেট এরর: " + err.message));
 };
 
 window.executeMaskedPrivacyCallRouter = function(orderId, realPhoneNumber) {
@@ -829,14 +819,17 @@ window.processAndRenderRiderEngine = function() {
         taskBox.innerHTML = `<div class="bg-[#0F1524] border border-rose-500/20 p-6 rounded-2xl text-center space-y-2"><i class="fa-solid fa-bed text-rose-400 text-2xl"></i><h4 class="text-xs font-bold text-white">SHIFT OFF-DUTY</h4><p class="text-[10px] text-slate-400">আপনি বর্তমানে অফ-ডিউটিতে আছেন। অন-ডিউটি করতে ওপরের স্ট্যাটাসে ট্যাপ করুন।</p></div>`;
     }
 
-    let totalCashCollected = 0;
-    let baseEarningAccumulated = 0;
+    let totalCashCollectedPaise = 0;
+    let baseEarningPaise = 0;
     const sellerMapCounter = {};
     const historicalDeliveryList = [];
 
     let todayAssignedCounter = 0;
     let todayTransitCounter = 0;
     let todayDeliveredCounter = 0;
+    const todayStartDate = new Date();
+    todayStartDate.setHours(0, 0, 0, 0);
+    const todayStartMs = todayStartDate.getTime();
 
     const activeRiderData = S.profile || {};
     const fee03 = parseFloat(activeRiderData.fee_0_3kg || activeRiderData.perDeliveryFee || 10);
@@ -889,7 +882,13 @@ window.processAndRenderRiderEngine = function() {
 
         if (isAssignableQueueStatus) todayAssignedCounter++;
         if (isInTransitStatus) { todayTransitCounter++; todayAssignedCounter++; }
-        if (isCompletedByRider) { todayDeliveredCounter++; todayAssignedCounter++; }
+        if (isCompletedByRider) {
+            const doneTs = Number(o.deliveredAt || o.lastUpdated || o.timestamp || 0);
+            if (doneTs >= todayStartMs) {
+                todayDeliveredCounter++;
+                todayAssignedCounter++;
+            }
+        }
 
         if (isCompletedByRider || status === "Delivery Failed") {
             historicalDeliveryList.push({
@@ -901,23 +900,26 @@ window.processAndRenderRiderEngine = function() {
         }
 
         const isVerifiedPrepaid = isOrderVerifiedPrepaid(o);
+        const isOrderRefunded = (o.paymentStatus === "REFUNDED" || !!o.refundTxnId);
 
         if (isCompletedByRider) {
-            const pWeight = parseFloat(o.weight || o.productWeight || (o.items && o.items[0] && o.items[0].weight) || 0.5);
-            let orderRiderFee = (pWeight <= 3) ? fee03 : feeAbove3;
-            if (!orderRiderFee || isNaN(orderRiderFee) || orderRiderFee <= 0) {
-                orderRiderFee = parseFloat(activeRiderData.perDeliveryFee) || 10;
-            }
-            if (status === "Replacement Delivered") {
-                baseEarningAccumulated += (orderRiderFee * 2);
+            let earnedPaise = 0;
+            if (o.riderEarningSnapshot && Number(o.riderEarningSnapshot.fee || 0) > 0) {
+                earnedPaise = riderToPaise(o.riderEarningSnapshot.fee);
             } else {
-                baseEarningAccumulated += orderRiderFee;
+                const pWeight = parseFloat(o.weight || o.productWeight || (o.items && o.items[0] && o.items[0].weight) || 0.5);
+                let orderRiderFee = (pWeight <= 3) ? fee03 : feeAbove3;
+                if (!orderRiderFee || isNaN(orderRiderFee) || orderRiderFee <= 0) {
+                    orderRiderFee = parseFloat(activeRiderData.perDeliveryFee) || 10;
+                }
+                earnedPaise = riderToPaise(status === "Replacement Delivered" ? (orderRiderFee * 2) : orderRiderFee);
             }
+            baseEarningPaise += earnedPaise;
 
-            const isCod = !isVerifiedPrepaid && status !== "Picked Up Successfully";
+            const isCod = !isVerifiedPrepaid && status !== "Picked Up Successfully" && !isOrderRefunded;
             const isHandedOver = o.cashHandedOverToAdmin === true;
             if (isCod && !isHandedOver) {
-                totalCashCollected += orderGrandTotal;
+                totalCashCollectedPaise += riderToPaise(orderGrandTotal);
             }
         }
 
@@ -991,9 +993,8 @@ window.processAndRenderRiderEngine = function() {
                         <p class="text-slate-300 leading-relaxed font-sans mt-0.5"><i class="fa-solid fa-location-dot text-[9px] text-slate-500 mr-1"></i>${comprehensiveAddressStr}</p>
                     </div>
                     ${variantExchangeMetaAreaHtml}
-                    <div class="grid grid-cols-2 gap-2 pt-1 font-sans">
-                        <button onclick="window.executeAppActionAcceptanceRouter('${key}', '${nextAcceptStatus}')" class="bg-purple-600 hover:bg-purple-700 text-white font-black py-2 rounded-xl text-xs shadow-md cursor-pointer">${t("btn_accept_job")}</button>
-                        <button onclick="window.executeAppActionAcceptanceRouter('${key}', 'Pending')" class="bg-slate-800 text-red-400 font-bold py-2 rounded-xl text-xs border border-slate-700 cursor-pointer">${t("btn_pass_drop")}</button>
+                    <div class="pt-1 font-sans">
+                        <button onclick="window.executeAppActionAcceptanceRouter('${key}', '${nextAcceptStatus}')" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-2.5 rounded-xl text-xs shadow-md cursor-pointer">${t("btn_accept_job")}</button>
                     </div>
                 </div>`;
         }
@@ -1142,19 +1143,20 @@ window.processAndRenderRiderEngine = function() {
 
     // 🔒 DEDUPLICATED WITHDRAWAL CALCULATION (Fixes Double-Subtraction Bug!)
     const seenWithdrawIds = new Set();
-    let totalWithdrawnAmount = 0;
+    let totalWithdrawnPaise = 0;
 
     const processWithdrawalList = (objMap) => {
         if (!objMap || typeof objMap !== "object") return;
         Object.keys(objMap).forEach(wKey => {
             const w = objMap[wKey];
             if (!w || typeof w !== "object") return;
-            const dedupeKey = String(w.withdrawalId || wKey);
+            const dedupeKey = String(w.withdrawalId || wKey).trim();
             if (seenWithdrawIds.has(dedupeKey)) return;
-            const isSuccess = (w.status === "Approved" || w.status === "Success" || w.status === "Successful");
+            const stLow = String(w.status || "").toLowerCase().trim();
+            const isSuccess = (stLow === "approved" || stLow === "success" || stLow === "successful" || stLow === "completed");
             if (isSuccess && w.method !== "CASH_HANDOVER" && w.userType !== "Rider_Cash") {
                 seenWithdrawIds.add(dedupeKey);
-                totalWithdrawnAmount += parseFloat(w.amount || 0);
+                totalWithdrawnPaise += riderToPaise(w.amount || 0);
             }
         });
     };
@@ -1162,9 +1164,10 @@ window.processAndRenderRiderEngine = function() {
     processWithdrawalList(S.profile.withdrawalHistory);
     processWithdrawalList(S.localPendingWithdrawals);
 
-    S.netEarnedBalance = Math.max(0, baseEarningAccumulated - totalWithdrawnAmount);
-    setTxt("walletRiderEarning", "₹" + S.netEarnedBalance.toLocaleString("en-IN"));
-    setTxt("walletRiderCashInHand", "₹" + totalCashCollected.toLocaleString("en-IN"));
+    S.netEarnedBalance = riderFromPaise(Math.max(0, baseEarningPaise - totalWithdrawnPaise));
+    const totalCashCollected = riderFromPaise(totalCashCollectedPaise);
+    setTxt("walletRiderEarning", "₹" + S.netEarnedBalance.toFixed(2));
+    setTxt("walletRiderCashInHand", "₹" + totalCashCollected.toFixed(2));
 
     if (S.isOnDuty && taskBox.innerHTML === "") {
         taskBox.innerHTML = `<p class="text-[10px] text-slate-600 text-center py-8 font-sans">${t("empty_tasks")}</p>`;
@@ -1220,12 +1223,27 @@ window.executeFinalSecureDeliverySubmit = function() {
         }
 
         const nowTs = Date.now();
+        const rProf = S.profile || {};
+        const rFee03 = parseFloat(rProf.fee_0_3kg || rProf.perDeliveryFee || 10);
+        const rFeeAbove3 = parseFloat(rProf.fee_above_3kg || 20);
+        const pWeight = parseFloat(targetedOrder.weight || targetedOrder.productWeight || (targetedOrder.items && targetedOrder.items[0] && targetedOrder.items[0].weight) || 0.5);
+        let baseFee = (pWeight <= 3) ? rFee03 : rFeeAbove3;
+        if (!baseFee || isNaN(baseFee) || baseFee <= 0) baseFee = parseFloat(rProf.perDeliveryFee) || 10;
+        const lockedRiderFee = riderFromPaise(riderToPaise(newTargetStatus === "Replacement Delivered" ? (baseFee * 2) : baseFee));
+
         update(ref(db, `orders/${S.processingOrderKey}`), {
             status: newTargetStatus,
             deliveredAt: nowTs,
             lastUpdated: nowTs,
             deliveredByRider: true,
-            deliveredRiderId: String(S.riderId).trim().toUpperCase()
+            deliveredRiderId: String(S.riderId).trim().toUpperCase(),
+            riderEarningSnapshot: {
+                fee: lockedRiderFee,
+                weight: pWeight,
+                status: newTargetStatus,
+                riderId: String(S.riderId).trim().toUpperCase(),
+                lockedAt: nowTs
+            }
         }).then(() => {
             playPaymentSuccessChime();
             alert(successMessage);
@@ -1266,13 +1284,17 @@ window.executeFinalFailedDeliveryStatusSubmit = function() {
         finalReasonText = `Reschedule Requested for ${dateVal}`;
     }
 
+    const curOrd = S.ordersCache[S.processingOrderKey] || {};
+    const nextAttemptCount = (parseInt(curOrd.deliveryFailedAttemptCount || 0, 10) || 0) + 1;
     update(ref(db, `orders/${S.processingOrderKey}`), {
         status: "Delivery Failed",
         failureReason: finalReasonText,
         failedAt: Date.now(),
+        failedByRiderId: String(S.riderId || "").trim().toUpperCase(),
+        deliveryFailedAttemptCount: nextAttemptCount,
         lastUpdated: Date.now()
     }).then(() => {
-        alert(`⚠️ Order updated as Failed. Reason: ${finalReasonText}`);
+        alert(`⚠️ ডেলিভারি ফেইল্ড রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে (অর্ডার ক্যানসেল করা হয়নি)।\nকারণ: ${finalReasonText}`);
         window.closeFailedDeliveryReasonModal();
     }).catch(err => alert("❌ আপডেট এরর: " + err.message));
 };
