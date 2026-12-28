@@ -319,6 +319,22 @@ export function renderWalletLedgerHistory() {
     addMap(S.localPendingWithdrawals);
     addMap(S.profile.withdrawalHistory);
 
+    if (S.profile && S.profile.bonusLedger && typeof S.profile.bonusLedger === "object") {
+        Object.keys(S.profile.bonusLedger).forEach(bKey => {
+            const b = S.profile.bonusLedger[bKey];
+            if (b && typeof b === "object") {
+                const uniq = "BONUS_" + String(b.bonusId || bKey);
+                mergedMap.set(uniq, {
+                    ...b,
+                    key: bKey,
+                    isBonusEntry: true,
+                    method: "ADMIN_BONUS",
+                    status: "Credited"
+                });
+            }
+        });
+    }
+
     const mergedLogsList = Array.from(mergedMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 
     if (mergedLogsList.length === 0) {
@@ -327,6 +343,35 @@ export function renderWalletLedgerHistory() {
     }
 
     mergedLogsList.forEach(w => {
+        if (w.isBonusEntry) {
+            const bDateObj = new Date(w.timestamp || Date.now());
+            const bDateStr = escapeWalletHtml(w.date || bDateObj.toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" }));
+            const bTimeStr = escapeWalletHtml(w.time || bDateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+            const bAmtStr = parseFloat(w.amount || 0).toFixed(2);
+            const bTitle = w.type === "DAILY_INCENTIVE" ? "🎁 Daily Target Incentive Bonus" : "🎁 Admin Extra Bonus";
+            const bReason = escapeWalletHtml(w.reason || "Credited by Admin");
+            container.innerHTML += `
+                <div class="bg-emerald-950/25 rounded-xl border border-emerald-500/35 transition duration-200" onclick="toggleWalletAccordionItemDisplay(this)">
+                    <div class="p-2.5 flex justify-between items-center text-xs cursor-pointer select-none">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-chevron-down text-emerald-500/70 text-[10px] accordion-chevron"></i>
+                            <div>
+                                <p class="font-mono text-emerald-300 font-bold">${bTitle}</p>
+                                <p class="text-[8px] text-amber-300 font-bold tracking-wide font-sans mt-0.5">${bReason}</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <p class="font-mono font-black text-emerald-400">+₹${bAmtStr}</p>
+                            <span class="text-[8px] px-1.5 py-0.5 rounded font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">CREDITED</span>
+                        </div>
+                    </div>
+                    <div class="dropdown-content bg-slate-950/90 border-t border-emerald-500/20 px-3 py-2 space-y-1">
+                        <p class="text-[10px] font-sans text-slate-400"><i class="fa-solid fa-calendar-days mr-1 text-[9px]"></i> <strong>তারিখ:</strong> ${bDateStr} (${bTimeStr})</p>
+                        <p class="text-[10px] font-sans text-emerald-300"><i class="fa-solid fa-shield-check mr-1 text-[9px]"></i> অ্যাডমিন থেকে সরাসরি আপনার Net Earnings ওয়ালেটে যোগ করা হয়েছে।</p>
+                    </div>
+                </div>`;
+            return;
+        }
         const rawStatus = String(w.status || "Pending").trim();
         const statusLower = rawStatus.toLowerCase();
         let currentPayoutStatus = rawStatus || "Pending";
