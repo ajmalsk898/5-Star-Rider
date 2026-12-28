@@ -21,35 +21,190 @@ window.toggleHighContrastDisplayMode = function() {
 };
 
 window.syncRiderDutyButtonUI = function() {
+    const isOn = S.isOnDuty !== false;
+
+    // 1. Top HUD Badge
     const dot = document.getElementById("dutyShiftDot");
     const text = document.getElementById("dutyShiftText");
     const btn = document.getElementById("dutyShiftStatusToggleBtn");
-    if (!dot || !text || !btn) return;
-    if (S.isOnDuty) {
-        dot.className = "w-2 h-2 bg-emerald-500 rounded-full animate-pulse";
-        text.innerText = t("duty_on");
-        btn.className = "text-[10px] font-mono font-bold flex items-center gap-1 text-emerald-400 cursor-pointer";
-    } else {
-        dot.className = "w-2 h-2 bg-rose-500 rounded-full";
-        text.innerText = t("duty_off");
-        btn.className = "text-[10px] font-mono font-bold flex items-center gap-1 text-rose-400 cursor-pointer";
+    if (dot && text && btn) {
+        if (isOn) {
+            dot.className = "w-2 h-2 bg-emerald-500 rounded-full animate-pulse";
+            text.innerText = t("duty_on");
+            btn.className = "text-[10px] font-mono font-bold flex items-center gap-1 text-emerald-400 cursor-pointer";
+        } else {
+            dot.className = "w-2 h-2 bg-rose-500 rounded-full";
+            text.innerText = t("duty_off");
+            btn.className = "text-[10px] font-mono font-bold flex items-center gap-1 text-rose-400 cursor-pointer";
+        }
+    }
+
+    // 2. Home Page Availability ON/OFF Card
+    const homeCard = document.getElementById("homeDutyToggleCard");
+    const homeDot = document.getElementById("homeDutyStatusDot");
+    const homeTitle = document.getElementById("homeDutyStatusTitle");
+    const homeSub = document.getElementById("homeDutyStatusSub");
+    const homeSwitchBtn = document.getElementById("homeDutySwitchBtn");
+    const homeSwitchLabel = document.getElementById("homeDutySwitchLabel");
+    const homeSwitchTrack = document.getElementById("homeDutySwitchTrack");
+    const homeSwitchKnob = document.getElementById("homeDutySwitchKnob");
+
+    if (homeCard) {
+        homeCard.className = isOn
+            ? "bg-[#0F1524] border border-emerald-500/35 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-3 transition-all"
+            : "bg-[#1a1019] border border-rose-500/45 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-3 transition-all";
+    }
+    if (homeDot) {
+        homeDot.className = isOn
+            ? "w-3 h-3 rounded-full bg-emerald-500 animate-pulse shrink-0"
+            : "w-3 h-3 rounded-full bg-rose-500 shrink-0";
+    }
+    if (homeTitle) {
+        homeTitle.innerText = isOn ? "ডেলিভারি চালু (ON DUTY)" : "ডেলিভারি বন্ধ (OFF DUTY)";
+        homeTitle.className = isOn
+            ? "text-xs font-black text-emerald-400 tracking-wide truncate"
+            : "text-xs font-black text-rose-400 tracking-wide truncate";
+    }
+    if (homeSub) {
+        homeSub.innerText = isOn
+            ? "অ্যাডমিন ও সেলারের লিস্টে আপনাকে দেখাচ্ছে"
+            : "অ্যাডমিন ও সেলারের লিস্ট থেকে হাইড করা আছে";
+    }
+    if (homeSwitchBtn) {
+        homeSwitchBtn.className = isOn
+            ? "shrink-0 flex items-center gap-2 bg-slate-950/80 border border-emerald-500/40 px-2.5 py-1.5 rounded-full cursor-pointer transition"
+            : "shrink-0 flex items-center gap-2 bg-slate-950/80 border border-rose-500/45 px-2.5 py-1.5 rounded-full cursor-pointer transition";
+    }
+    if (homeSwitchLabel) {
+        homeSwitchLabel.innerText = isOn ? "ON" : "OFF";
+        homeSwitchLabel.className = isOn
+            ? "text-[10px] font-mono font-black text-emerald-400"
+            : "text-[10px] font-mono font-black text-rose-400";
+    }
+    if (homeSwitchTrack) {
+        homeSwitchTrack.className = isOn
+            ? "w-10 h-5 rounded-full bg-emerald-500 relative transition-colors flex items-center px-0.5"
+            : "w-10 h-5 rounded-full bg-rose-600 relative transition-colors flex items-center px-0.5";
+    }
+    if (homeSwitchKnob) {
+        homeSwitchKnob.className = isOn
+            ? "w-4 h-4 rounded-full bg-white shadow transform translate-x-5 transition-transform"
+            : "w-4 h-4 rounded-full bg-white shadow transform translate-x-0 transition-transform";
+    }
+
+    // 3. Profile Page Availability ON/OFF Card & Live Dots
+    const profCard = document.getElementById("profileDutyToggleCard");
+    const profIcon = document.getElementById("profileDutyIconWrap");
+    const profBadge = document.getElementById("profileDutyBadge");
+    const profSub = document.getElementById("profileDutySub");
+    const profSwitchBtn = document.getElementById("profileDutySwitchBtn");
+    const profSwitchLabel = document.getElementById("profileDutySwitchLabel");
+    const profSwitchTrack = document.getElementById("profileDutySwitchTrack");
+    const profSwitchKnob = document.getElementById("profileDutySwitchKnob");
+    const profHeaderDot = document.getElementById("profileHeaderLiveDot");
+    const profAvatarDot = document.getElementById("profileAvatarLiveDot");
+
+    if (profCard) {
+        profCard.className = isOn
+            ? "bg-[#0F1524] border border-emerald-500/35 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl transition-all"
+            : "bg-[#1a1019] border border-rose-500/45 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xl transition-all";
+    }
+    if (profIcon) {
+        profIcon.className = isOn
+            ? "text-emerald-400 text-lg w-5 text-center pt-0.5"
+            : "text-rose-400 text-lg w-5 text-center pt-0.5";
+    }
+    if (profBadge) {
+        profBadge.innerText = isOn ? "ONLINE / ON" : "OFFLINE / OFF";
+        profBadge.className = isOn
+            ? "text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+            : "text-[9px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40";
+    }
+    if (profSub) {
+        profSub.innerText = isOn
+            ? "আপনি ডেলিভারির জন্য এভেলেবেল আছেন — অ্যাডমিন ও সেলার লিস্টে দেখাচ্ছে"
+            : "ডেলিভারি OFF করা আছে — অ্যাডমিন ও সেলারের অর্ডার অ্যাসাইন লিস্ট থেকে হাইড হয়ে আছে";
+    }
+    if (profSwitchBtn) {
+        profSwitchBtn.className = isOn
+            ? "shrink-0 flex items-center gap-1.5 bg-slate-950/80 border border-emerald-500/40 px-2.5 py-1.5 rounded-full cursor-pointer transition"
+            : "shrink-0 flex items-center gap-1.5 bg-slate-950/80 border border-rose-500/45 px-2.5 py-1.5 rounded-full cursor-pointer transition";
+    }
+    if (profSwitchLabel) {
+        profSwitchLabel.innerText = isOn ? "ON" : "OFF";
+        profSwitchLabel.className = isOn
+            ? "text-[10px] font-mono font-black text-emerald-400"
+            : "text-[10px] font-mono font-black text-rose-400";
+    }
+    if (profSwitchTrack) {
+        profSwitchTrack.className = isOn
+            ? "w-10 h-5 rounded-full bg-emerald-500 relative transition-colors flex items-center px-0.5"
+            : "w-10 h-5 rounded-full bg-rose-600 relative transition-colors flex items-center px-0.5";
+    }
+    if (profSwitchKnob) {
+        profSwitchKnob.className = isOn
+            ? "w-4 h-4 rounded-full bg-white shadow transform translate-x-5 transition-transform"
+            : "w-4 h-4 rounded-full bg-white shadow transform translate-x-0 transition-transform";
+    }
+    if (profHeaderDot) {
+        profHeaderDot.className = isOn
+            ? "w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse border border-emerald-400/40"
+            : "w-2.5 h-2.5 bg-rose-500 rounded-full border border-rose-400/40";
+    }
+    if (profAvatarDot) {
+        profAvatarDot.className = isOn
+            ? "absolute bottom-0.5 right-1 w-4 h-4 bg-emerald-500 border-2 border-[#0F1524] rounded-full"
+            : "absolute bottom-0.5 right-1 w-4 h-4 bg-rose-500 border-2 border-[#0F1524] rounded-full";
     }
 };
 
-window.toggleRiderDutyShiftStatus = function() {
-    S.isOnDuty = !S.isOnDuty;
-    window.syncRiderDutyButtonUI();
-    if (S.riderId && auth.currentUser) {
-        update(ref(db, `riders/${S.riderId}`), {
-            onDuty: S.isOnDuty,
-            lastSeen: Date.now()
-        }).catch(() => {});
+window.toggleRiderDutyShiftStatus = async function() {
+    if (!S.riderId || !auth.currentUser) return alert("❌ সেশন যাচাই হয়নি!");
+    if (S.isDutyToggling) return;
+
+    const prevDuty = S.isOnDuty !== false;
+    const nextDuty = !prevDuty;
+
+    if (!nextDuty) {
+        const okOff = confirm("আপনি কি ডেলিভারি স্ট্যাটাস OFF করতে চান?
+
+OFF করলে অ্যাডমিন ও সেলারের অর্ডার অ্যাসাইন লিস্টে আপনাকে দেখাবে না (হাইড হয়ে থাকবে)।");
+        if (!okOff) return;
     }
-    alert(S.isOnDuty
-        ? "🟢 You are now ON DUTY. Task Queue Activated!"
-        : "🔴 You are now OFF DUTY. New Task alerts paused!");
-    if (typeof window.processAndRenderRiderEngine === "function") {
-        window.processAndRenderRiderEngine();
+
+    S.isDutyToggling = true;
+    S.isOnDuty = nextDuty;
+    window.syncRiderDutyButtonUI();
+
+    const homeBtn = document.getElementById("homeDutySwitchBtn");
+    const profBtn = document.getElementById("profileDutySwitchBtn");
+    if (homeBtn) homeBtn.disabled = true;
+    if (profBtn) profBtn.disabled = true;
+
+    try {
+        const nowTs = Date.now();
+        await update(ref(db, `riders/${S.riderId}`), {
+            onDuty: nextDuty,
+            isAvailable: nextDuty,
+            availabilityStatus: nextDuty ? "ONLINE" : "OFFLINE",
+            dutyUpdatedAt: nowTs,
+            lastSeen: nowTs
+        });
+        alert(nextDuty
+            ? "🟢 ডেলিভারি স্ট্যাটাস ON করা হয়েছে! এখন অ্যাডমিন ও সেলার লিস্টে আপনাকে দেখাবে এবং নতুন অর্ডার পাবেন।"
+            : "🔴 ডেলিভারি স্ট্যাটাস OFF করা হয়েছে! আপনি এখন অ্যাডমিন ও সেলারের অ্যাসাইন লিস্ট থেকে হাইড আছেন।");
+    } catch (err) {
+        // ডাটাবেস আপডেট ব্যর্থ হলে আগের স্ট্যাটাসে ফিরিয়ে নেবে
+        S.isOnDuty = prevDuty;
+        window.syncRiderDutyButtonUI();
+        alert("❌ স্ট্যাটাস আপডেট ব্যর্থ হয়েছে (ইন্টারনেট চেক করুন): " + (err && err.message ? err.message : err));
+    } finally {
+        S.isDutyToggling = false;
+        if (homeBtn) homeBtn.disabled = false;
+        if (profBtn) profBtn.disabled = false;
+        if (typeof window.processAndRenderRiderEngine === "function") {
+            window.processAndRenderRiderEngine();
+        }
     }
 };
 
@@ -129,6 +284,24 @@ window.toggleRiderPayoutInputsLayout = function(method) {
 // =========================================================================
 // 3. WALLET LEDGER, CASH HANDOVER & PAYOUT DISPATCH (RULES-COMPLIANT)
 // =========================================================================
+function escapeWalletHtml(val) {
+    return String(val || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function pruneSyncedLocalWithdrawals(dbHistory) {
+    if (!dbHistory || typeof dbHistory !== "object" || !S.localPendingWithdrawals) return;
+    Object.keys(S.localPendingWithdrawals).forEach((localKey) => {
+        if (Object.prototype.hasOwnProperty.call(dbHistory, localKey)) {
+            delete S.localPendingWithdrawals[localKey];
+        }
+    });
+}
+
 export function renderWalletLedgerHistory() {
     const container = document.getElementById("riderPayoutHistoryLogs");
     if (!container) return;
@@ -156,35 +329,39 @@ export function renderWalletLedgerHistory() {
     }
 
     mergedLogsList.forEach(w => {
-        let currentPayoutStatus = w.status || "Pending";
+        const rawStatus = String(w.status || "Pending").trim();
+        const statusLower = rawStatus.toLowerCase();
+        let currentPayoutStatus = rawStatus || "Pending";
         let badgeStyle = "bg-amber-500/10 text-amber-400 border border-amber-500/20";
-        if (currentPayoutStatus === "Approved" || currentPayoutStatus === "Success" || currentPayoutStatus === "Successful") {
+        if (statusLower === "approved" || statusLower === "success" || statusLower === "successful" || statusLower === "completed") {
             badgeStyle = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
             currentPayoutStatus = "Success";
-        } else if (currentPayoutStatus === "Rejected") {
+        } else if (statusLower === "rejected" || statusLower === "failed" || statusLower === "cancelled") {
             badgeStyle = "bg-red-500/10 text-red-400 border border-red-500/20";
         }
 
         const logDateObject = new Date(w.timestamp || Date.now());
-        const formattedDateStr = w.date || logDateObject.toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" });
-        const formattedTimeStr = w.time || logDateObject.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const formattedDateStr = escapeWalletHtml(w.date || logDateObject.toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" }));
+        const formattedTimeStr = escapeWalletHtml(w.time || logDateObject.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
 
         let paymentMethodDetailsHtml = "";
         if (w.method === "UPI") {
-            paymentMethodDetailsHtml = `<span class="text-sky-400 font-mono text-[9px] uppercase">UPI ID: ${w.upiId || "N/A"}</span>`;
+            paymentMethodDetailsHtml = `<span class="text-sky-400 font-mono text-[9px] uppercase">UPI ID: ${escapeWalletHtml(w.upiId || "N/A")}</span>`;
         } else if (w.method === "CASH_HANDOVER") {
             paymentMethodDetailsHtml = `<span class="text-amber-400 font-mono text-[9px] uppercase"><i class="fa-solid fa-hand-holding-dollar"></i> Physical Cash Handover Desk Settlement</span>`;
         } else {
             paymentMethodDetailsHtml = `
                 <div class="text-[9px] text-slate-400 font-mono flex flex-col space-y-0.5 text-left">
-                    <span>Holder: ${w.holderName || "N/A"}</span>
-                    <span class="text-emerald-400">Acc: ${w.accountNumber || "N/A"}</span>
-                    <span class="text-amber-400">IFSC: ${w.ifsc || "N/A"}</span>
-                    <span class="text-slate-400 truncate">Bank: ${w.bankName || "N/A"}</span>
+                    <span>Holder: ${escapeWalletHtml(w.holderName || "N/A")}</span>
+                    <span class="text-emerald-400">Acc: ${escapeWalletHtml(w.accountNumber || "N/A")}</span>
+                    <span class="text-amber-400">IFSC: ${escapeWalletHtml(w.ifsc || "N/A")}</span>
+                    <span class="text-slate-400 truncate">Bank: ${escapeWalletHtml(w.bankName || "N/A")}</span>
                 </div>`;
         }
 
-        const displayTypeTitle = w.method === "CASH_HANDOVER" ? "Cash Handover Request" : `${w.method} Payout Request`;
+        const displayTypeTitle = w.method === "CASH_HANDOVER" ? "Cash Handover Request" : `${escapeWalletHtml(w.method || "Payout")} Payout Request`;
+        const safeTxnId = escapeWalletHtml(w.withdrawalId || w.key);
+        const safeAmt = escapeWalletHtml(w.amount);
 
         container.innerHTML += `
             <div class="bg-slate-950 rounded-xl border border-slate-900 transition duration-200" onclick="toggleWalletAccordionItemDisplay(this)">
@@ -193,12 +370,12 @@ export function renderWalletLedgerHistory() {
                         <i class="fa-solid fa-chevron-down text-slate-600 text-[10px] accordion-chevron"></i>
                         <div>
                             <p class="font-mono text-slate-300 font-bold">${displayTypeTitle}</p>
-                            <p class="text-[8px] text-purple-400 font-bold tracking-wide font-mono mt-0.5">TXN ID: ${w.withdrawalId || w.key}</p>
+                            <p class="text-[8px] text-purple-400 font-bold tracking-wide font-mono mt-0.5">TXN ID: ${safeTxnId}</p>
                         </div>
                     </div>
                     <div class="text-right">
-                        <p class="font-mono font-black text-slate-100">₹${w.amount}</p>
-                        <span class="text-[8px] px-1 py-0.5 rounded font-bold uppercase ${badgeStyle}">${currentPayoutStatus}</span>
+                        <p class="font-mono font-black text-slate-100">₹${safeAmt}</p>
+                        <span class="text-[8px] px-1 py-0.5 rounded font-bold uppercase ${badgeStyle}">${escapeWalletHtml(currentPayoutStatus)}</span>
                     </div>
                 </div>
                 <div class="dropdown-content bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 space-y-1.5">
@@ -216,13 +393,36 @@ export function renderWalletLedgerHistory() {
 }
 
 function hasPendingWithdrawalOfType(filterFn) {
-    const checkObj = (obj) => obj && Object.values(obj).some(w => w && w.status === "Pending" && filterFn(w));
-    return checkObj(S.profile.withdrawalHistory) || checkObj(S.localPendingWithdrawals);
+    // DB-তে আপডেট হয়ে যাওয়া লোকাল এন্ট্রি আগে পরিষ্কার করে তবেই পেন্ডিং চেক করবে
+    pruneSyncedLocalWithdrawals(S.profile.withdrawalHistory);
+    const mergedMap = new Map();
+    const addMap = (obj) => {
+        if (!obj || typeof obj !== "object") return;
+        Object.keys(obj).forEach((k) => {
+            const w = obj[k];
+            if (w && typeof w === "object") {
+                mergedMap.set(String(w.withdrawalId || k), w);
+            }
+        });
+    };
+    addMap(S.localPendingWithdrawals);
+    addMap(S.profile.withdrawalHistory);
+
+    for (const w of mergedMap.values()) {
+        const stLower = String(w.status || "").trim().toLowerCase();
+        if (stLower === "pending" && filterFn(w)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 window.requestCashHandoverToAdmin = async function() {
     if (!S.riderId || !auth.currentUser) return alert("❌ সেশন যাচাই হয়নি!");
-    const currentCash = parseFloat(document.getElementById("walletRiderCashInHand")?.innerText.replace(/[^0-9.]/g, "") || "0");
+    if (S.isCashHandoverSubmitting) return;
+
+    const rawCash = parseFloat(document.getElementById("walletRiderCashInHand")?.innerText.replace(/[^0-9.]/g, "") || "0");
+    const currentCash = Number.isFinite(rawCash) ? Math.round(rawCash * 100) / 100 : 0;
     if (currentCash <= 0) return alert("❌ সেটেল করার মতো কোনো ক্যাশ বা সিওডি কালেকশন নেই!");
 
     if (hasPendingWithdrawalOfType(w => w.method === "CASH_HANDOVER")) {
@@ -231,6 +431,7 @@ window.requestCashHandoverToAdmin = async function() {
 
     if (!confirm(`আপনি কি ₹${currentCash} এর সম্পূর্ণ ক্যাশ কালেকশনটি জমা দেওয়ার জন্য অ্যাডমিন প্যানেলে রিকোয়েস্ট পাঠাতে চান?`)) return;
 
+    S.isCashHandoverSubmitting = true;
     const now = new Date();
     const newReqKey = push(ref(db, "withdrawals")).key;
     const handoverPayload = {
@@ -255,12 +456,17 @@ window.requestCashHandoverToAdmin = async function() {
         alert("🎉 Success! ক্যাশ হ্যান্ডওভার রিকোয়েস্ট পাঠানো হয়েছে। অ্যাডমিন কনফার্ম করলে ক্যাশ ব্যালেন্স ক্লিয়ার হবে।");
     } catch (err) {
         alert("❌ Error: " + (err && err.message ? err.message : err));
+    } finally {
+        S.isCashHandoverSubmitting = false;
     }
 };
 
 window.executeRiderWithdrawalDispatchPipeline = async function() {
     if (!S.riderId || !auth.currentUser) return alert("❌ সেশন যাচাই হয়নি!");
-    const amt = parseFloat(document.getElementById("payoutRiderAmount")?.value);
+    if (S.isPayoutSubmitting) return;
+
+    const rawAmt = parseFloat(document.getElementById("payoutRiderAmount")?.value);
+    const amt = Number.isFinite(rawAmt) ? Math.round(rawAmt * 100) / 100 : NaN;
     const method = document.getElementById("riderPayoutMethodSelector")?.value || "UPI";
 
     if (isNaN(amt) || amt <= 0) return alert("❌ সঠিক এমাউন্ট লিখুন!");
@@ -288,7 +494,7 @@ window.executeRiderWithdrawalDispatchPipeline = async function() {
 
     if (method === "UPI") {
         const upi = document.getElementById("payoutRiderUpiId")?.value.trim() || "";
-        if (!upi || !upi.includes("@")) return alert("❌ সঠিক UPI ID প্রদান করুন!");
+        if (!upi || !/^[^\s@]+@[^\s@]+$/.test(upi)) return alert("❌ সঠিক UPI ID প্রদান করুন (স্পেস ছাড়া, যেমন name@upi)!");
         payoutPayload.upiId = upi;
     } else {
         const holder = document.getElementById("payoutRiderBankHolder")?.value.trim() || "";
@@ -296,12 +502,14 @@ window.executeRiderWithdrawalDispatchPipeline = async function() {
         const ifsc = (document.getElementById("payoutRiderBankIfsc")?.value.trim() || "").toUpperCase();
         const bName = document.getElementById("payoutRiderBankName")?.value.trim() || "";
         if (!holder || !acc || !ifsc || !bName) return alert("❌ ব্যাংকের সমস্ত তথ্য সঠিকভাবে দিন!");
+        if (ifsc.length !== 11) return alert("❌ IFSC কোড অবশ্যই ১১ অক্ষরের হতে হবে!");
         payoutPayload.holderName = holder;
         payoutPayload.accountNumber = acc;
         payoutPayload.ifsc = ifsc;
         payoutPayload.bankName = bName;
     }
 
+    S.isPayoutSubmitting = true;
     try {
         await set(ref(db, `withdrawals/${newReqKey}`), payoutPayload);
         await set(ref(db, `riders/${S.riderId}/withdrawalHistory/${newReqKey}`), payoutPayload);
@@ -314,6 +522,8 @@ window.executeRiderWithdrawalDispatchPipeline = async function() {
         });
     } catch (err) {
         alert("❌ উইথড্রয়াল এরর: " + (err && err.message ? err.message : err));
+    } finally {
+        S.isPayoutSubmitting = false;
     }
 };
 
@@ -483,6 +693,10 @@ function initializeLiveDatabaseSyncPipelines() {
     try { savedLang = localStorage.getItem(`bazaar_rider_lang_${S.riderId}`) || S.profile.lang || "en"; } catch (e) {}
     window.applyRiderLanguageToUI(savedLang);
 
+    if (typeof S.profile.onDuty === "boolean") S.isOnDuty = S.profile.onDuty;
+    else if (typeof S.profile.isAvailable === "boolean") S.isOnDuty = S.profile.isAvailable;
+    else S.isOnDuty = true;
+
     syncAgentProfileMetadata();
     window.syncRiderDutyButtonUI();
     window.initRiderPushNotifications(false);
@@ -494,7 +708,20 @@ function initializeLiveDatabaseSyncPipelines() {
     S.unsubs.riderProfile = onValue(ref(db, `riders/${S.riderId}`), (snap) => {
         if (!snap.exists()) return;
         S.profile = snap.val() || {};
+
+        // অ্যাডমিন লাইভ সেশন চলাকালীন রাইডার ব্লক/সাসপেন্ড করলে তাৎক্ষণিক লগআউট
+        const liveStatus = String(S.profile.status || "").trim().toLowerCase();
+        if (liveStatus === "blocked" || liveStatus === "suspended") {
+            alert("⛔ আপনার রাইডার অ্যাকাউন্টটি অ্যাডমিন থেকে ব্লক/সাসপেন্ড করা হয়েছে।");
+            window.executeRiderSessionTermination(true);
+            return;
+        }
+
+        // অ্যাডমিন থেকে আপডেট হওয়া উইথড্রয়ালগুলো লোকাল পেন্ডিং ক্যাশ থেকে পরিষ্কার করা
+        pruneSyncedLocalWithdrawals(S.profile.withdrawalHistory);
+
         if (typeof S.profile.onDuty === "boolean") S.isOnDuty = S.profile.onDuty;
+        else if (typeof S.profile.isAvailable === "boolean") S.isOnDuty = S.profile.isAvailable;
         if (S.profile.lang && S.profile.lang !== S.lang) {
             try { localStorage.setItem(`bazaar_rider_lang_${S.riderId}`, S.profile.lang); } catch (e) {}
             window.applyRiderLanguageToUI(S.profile.lang);
@@ -597,16 +824,24 @@ window.executeRiderSessionAuthentication = async function() {
         localStorage.setItem("bazaarRiderSessionId", S.riderId);
         localStorage.setItem("bazaarRiderLastVerifyTime", Date.now().toString());
 
+        let switchedToMpin = false;
         const persistentMpinCheck = localStorage.getItem("bazaarRiderMpinCode");
         if (!persistentMpinCheck) {
+            switchedToMpin = true;
             switchToMpinSetup();
         } else {
             mountAuthenticatedApplicationPanel();
         }
+        if (btn) {
+            btn.disabled = false;
+            if (!switchedToMpin) btn.innerText = t("btn_verify_mount");
+        }
     } catch (err) {
         alert("❌ লগইন ব্যর্থ: " + (err && err.message ? err.message : err));
-    } finally {
-        if (btn) { btn.disabled = false; btn.innerText = t("btn_verify_mount"); }
+        if (btn) {
+            btn.disabled = false;
+            btn.innerText = t("btn_verify_mount");
+        }
     }
 };
 
@@ -648,11 +883,19 @@ window.executeMpinVerificationPipeline = function() {
     }
 };
 
-window.executeRiderSessionTermination = function() {
+window.executeRiderSessionTermination = function(isForcedSilent = false) {
     Object.keys(S.unsubs).forEach(k => {
-        if (typeof S.unsubs[k] === "function") {
-            try { S.unsubs[k](); } catch (e) {}
+        const entry = S.unsubs[k];
+        if (typeof entry === "function") {
+            try { entry(); } catch (e) {}
             S.unsubs[k] = null;
+        } else if (Array.isArray(entry)) {
+            entry.forEach((fn) => {
+                if (typeof fn === "function") {
+                    try { fn(); } catch (e) {}
+                }
+            });
+            S.unsubs[k] = [];
         }
     });
     if (S.qrPollTimer) { clearInterval(S.qrPollTimer); S.qrPollTimer = null; }
@@ -665,6 +908,9 @@ window.executeRiderSessionTermination = function() {
     S.ordersByRiderId = {};
     S.ordersCache = {};
     S.localPendingWithdrawals = {};
+    S.isCashHandoverSubmitting = false;
+    S.isPayoutSubmitting = false;
+    S.isDutyToggling = false;
 
     localStorage.removeItem("bazaarRiderSessionId");
     localStorage.removeItem("bazaarRiderLastVerifyTime");
@@ -681,7 +927,9 @@ window.executeRiderSessionTermination = function() {
 
     window.applyRiderLanguageToUI("en");
     switchToStandardLogin();
-    alert("🔒 আপনার শিফট সেশন নিরাপদে বন্ধ করা হয়েছে।");
+    if (!isForcedSilent) {
+        alert("🔒 আপনার শিফট সেশন নিরাপদে বন্ধ করা হয়েছে।");
+    }
 };
 
 function evaluatePersistedSecuritySessionState() {
