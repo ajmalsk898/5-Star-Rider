@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
-    <link rel="manifest" href="./manifest.json?v=41">
+    <link rel="manifest" href="./manifest.json?v=43">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,12 +19,12 @@
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <link rel="stylesheet" href="css/rider.css?v=41">
+    <link rel="stylesheet" href="css/rider.css?v=43">
     <script type="importmap">
     {
         "imports": {
-            "./js/core.js": "./js/core.js?v=41",
-            "./js/tasks.js": "./js/tasks.js?v=41"
+            "./js/core.js": "./js/core.js?v=43",
+            "./js/tasks.js": "./js/tasks.js?v=43"
         }
     }
     </script>
@@ -164,9 +164,9 @@
                     </div>
                 </div>
 
-                <div id="dailyIncentiveBannerBox" class="bg-purple-950/40 border border-purple-900/50 p-1.5 rounded-xl mb-3 text-[9px] font-mono text-purple-300 text-center flex items-center justify-between px-3">
-                    <span>🎁 <strong>Daily Incentive:</strong> 15 Deliveries</span>
-                    <span id="incentiveStatusBadge" class="text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">₹50 Bonus Lock</span>
+                <div id="dailyIncentiveBannerBox" class="bg-purple-950/40 border border-purple-900/50 p-1.5 rounded-xl mb-3 text-[9px] font-mono text-purple-300 text-center flex items-center justify-between gap-2 px-3">
+                    <span id="dailyIncentiveTitleText" class="truncate text-left">🎁 <strong>Daily Incentive:</strong> 15 Deliveries</span>
+                    <span id="incentiveStatusBadge" class="shrink-0 text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">₹50 Bonus Lock</span>
                 </div>
 
                 <div class="grid grid-cols-3 gap-2 text-center">
@@ -564,8 +564,8 @@
         }
     </script>
 
-    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v41 — No-Cancel/Reject + Banking Wallet) -->
-    <script type="module" src="js/tasks.js?v=41"></script>
-    <script type="module" src="js/wallet-profile.js?v=41"></script>
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v43 — Dynamic Admin Task & Offer + Banking Wallet) -->
+    <script type="module" src="js/tasks.js?v=43"></script>
+    <script type="module" src="js/wallet-profile.js?v=43"></script>
 </body>
 </html>
