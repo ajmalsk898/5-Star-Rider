@@ -166,9 +166,7 @@ window.toggleRiderDutyShiftStatus = async function() {
     const nextDuty = !prevDuty;
 
     if (!nextDuty) {
-        const okOff = confirm("আপনি কি ডেলিভারি স্ট্যাটাস OFF করতে চান?
-
-OFF করলে অ্যাডমিন ও সেলারের অর্ডার অ্যাসাইন লিস্টে আপনাকে দেখাবে না (হাইড হয়ে থাকবে)।");
+        const okOff = confirm("আপনি কি ডেলিভারি স্ট্যাটাস OFF করতে চান?\n\nOFF করলে অ্যাডমিন ও সেলারের অর্ডার অ্যাসাইন লিস্টে আপনাকে দেখাবে না (হাইড হয়ে থাকবে)।");
         if (!okOff) return;
     }
 
