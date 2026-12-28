@@ -127,7 +127,7 @@ window.toggleWalletAccordionItemDisplay = function(wrapperEl) {
 };
 
 // =========================================================================
-// 3. PHONEPE WEBHOOK-VERIFIED ON-SPOT COD QR ENGINE (FRESH SESSIONS + ANTI-CANCEL)
+// 3. PHONEPE WEBHOOK-VERIFIED ON-SPOT COD QR ENGINE (5STARBAZAAR.IN BRIDGE)
 // =========================================================================
 function buildUniqueSpotMerchantOrderId(baseOrderId) {
     const cleanBase = String(baseOrderId || "ORD")
@@ -140,6 +140,18 @@ function buildUniqueSpotMerchantOrderId(baseOrderId) {
 
 function sanitizeSpotFirebaseKey(rawKey) {
     return String(rawKey || "").trim().replace(/[.#$\[\]\/]/g, "_");
+}
+
+// সব পেমেন্ট ফ্লো (QR, Official Page, WhatsApp Link) অনুমোদিত ডোমেইন https://5starbazaar.in/api/spotPay হয়ে যাবে
+function buildApprovedSpotPayUrl(merchantOrderId, baseOrderId, orderKey, amount, customerPhone) {
+    const params = new URLSearchParams({
+        orderId: String(merchantOrderId || "").trim(),
+        origOrderId: String(baseOrderId || "").trim(),
+        orderKey: String(orderKey || "").trim(),
+        amount: String(Math.round(parseFloat(amount || 0))),
+        phone: String(customerPhone || "").replace(/\D/g, "").slice(-10)
+    });
+    return `${PHONEPE_API_PRIMARY}/api/spotPay?${params.toString()}`;
 }
 
 function cleanupPhonePeQrMonitors() {
@@ -215,7 +227,7 @@ function renderPhonePeQrErrorState(errorMsg) {
     `);
 
     if (statusBox) {
-        statusBox.innerHTML = `<span class="text-rose-400 font-bold">❌ PhonePe QR তৈরি ব্যর্থ: ${safeErr}<br><span class="text-[10px] text-slate-400">উপরের Retry QR বাটনে চাপ দিন অথবা নগদ (Cash) সংগ্রহ করুন।</span></span>`;
+        statusBox.innerHTML = `<span class="text-rose-400 font-bold">❌ QR লোড ব্যর্থ: ${safeErr}<br><span class="text-[10px] text-slate-400">নিচের Open PhonePe Official Page বা Share Link ব্যবহার করুন।</span></span>`;
     }
 }
 
@@ -258,77 +270,6 @@ function renderPhonePeVerifiedSuccessState(txnId) {
         S.ordersCache[S.activeQrOrderKey].paymentTxnId = txnId || S.activeQrMerchantOrderId || S.activeQrOrderId;
         window.processAndRenderRiderEngine();
     }
-}
-
-async function fetchPhonePePaymentUrl(merchantOrderId, baseOrderId, orderKey, amount, customerPhone, customerUid, options = {}) {
-    const forceWebLink = options.forceWebLink === true;
-    // spotPayReturn=1 ব্যবহার করা হয়েছে যাতে পেমেন্ট কাটলে মূল ওয়েবসাইট কখনোই COD অর্ডার Unsuccessful না করে
-    const bodyPayload = JSON.stringify({
-        orderId: merchantOrderId,
-        originalOrderId: baseOrderId,
-        orderKey: orderKey,
-        amount: Math.round(parseFloat(amount || 0)),
-        customerPhone: String(customerPhone || "").replace(/\D/g, ""),
-        customerUid: customerUid || "cod_spot",
-        paymentMode: forceWebLink ? "ALL" : "UPI_QR",
-        isSpotPay: true,
-        forceWebLink: forceWebLink,
-        isNativeSdk: false,
-        redirectUrl: `${PHONEPE_API_PRIMARY}/?spotPayReturn=1&orderId=${encodeURIComponent(merchantOrderId)}&origOrderId=${encodeURIComponent(baseOrderId)}&orderKey=${encodeURIComponent(orderKey)}`
-    });
-
-    const endpoints = [
-        `${PHONEPE_API_PRIMARY}/createPhonePePayment`,
-        `${PHONEPE_API_PRIMARY}/api/createPhonePePayment`,
-        `${PHONEPE_API_BACKUP}/createPhonePePayment`,
-        `${PHONEPE_API_BACKUP}/api/createPhonePePayment`
-    ];
-
-    let gatewayErr = "";
-    let networkErr = "PhonePe gateway unavailable";
-
-    for (const url of endpoints) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 12000);
-        try {
-            const res = await fetch(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: bodyPayload,
-                signal: controller.signal
-            });
-            clearTimeout(timer);
-
-            const data = await res.json().catch(() => ({}));
-            const resolvedQrData = data.qrData || data.paymentUrl || "";
-            if (res.ok && data.success && resolvedQrData) {
-                const isDirectUpi = !forceWebLink && (data.upiQrActive === true || String(resolvedQrData).toLowerCase().startsWith("upi://"));
-                return {
-                    ok: true,
-                    qrData: resolvedQrData,
-                    paymentUrl: data.paymentUrl || resolvedQrData,
-                    upiQrActive: isDirectUpi,
-                    fallbackReason: data.upiQrFallbackReason || "",
-                    orderId: data.orderId || merchantOrderId
-                };
-            }
-
-            if (res.status === 404 || res.status === 405) {
-                continue;
-            }
-
-            // সার্ভার থেকে আসল PhonePe এরর এলে সেটিই সংরক্ষণ করবে এবং লুপ থামিয়ে দেবে
-            gatewayErr = data.message || data.error || `HTTP ${res.status}`;
-            break;
-        } catch (e) {
-            clearTimeout(timer);
-            networkErr = (e && e.name === "AbortError")
-                ? "Server timeout — আবার চেষ্টা করুন"
-                : (e && e.message ? e.message : "Network error");
-        }
-    }
-
-    return { ok: false, error: gatewayErr || networkErr };
 }
 
 window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
@@ -378,139 +319,67 @@ window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
     }
 };
 
-// প্রতিবার Share Link চাপলে একদম ফ্রেশ PhonePe সেশন তৈরি করে WhatsApp-এ পাঠাবে (Something went wrong বন্ধ!)
-window.sharePhonePePaymentLinkWhatsApp = async function() {
+// WhatsApp-এ সরাসরি https://5starbazaar.in/api/spotPay লিংক শেয়ার করবে (ফ্রেশ সেশন + অনুমোদিত ডোমেইন!)
+window.sharePhonePePaymentLinkWhatsApp = function() {
     if (!S.activeQrOrderKey || !S.activeQrOrderId || S.activeQrVerified) return;
-    if (S.isCreatingSpotLink) return;
 
     const mySession = S.qrSessionToken;
-    const shareBtn = document.getElementById("btnSharePhonePeLink");
     const statusBox = document.getElementById("upiPayLiveStatusTracker");
+    const freshMerchantOrderId = buildUniqueSpotMerchantOrderId(S.activeQrOrderId);
+    const spotPayUrl = buildApprovedSpotPayUrl(
+        freshMerchantOrderId,
+        S.activeQrOrderId,
+        S.activeQrOrderKey,
+        S.activeQrAmount,
+        S.activeQrPhone
+    );
 
-    S.isCreatingSpotLink = true;
-    if (shareBtn) {
-        shareBtn.disabled = true;
-        shareBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-xs"></i> <span>Fresh Link...</span>`;
+    S.activeQrMerchantOrderId = freshMerchantOrderId;
+    S.activeQrPaymentUrl = spotPayUrl;
+    bindSpotPaymentAttemptListener(freshMerchantOrderId, mySession);
+
+    if (statusBox) {
+        statusBox.innerHTML = `<span class="text-emerald-300 font-bold"><i class="fa-brands fa-whatsapp mr-1"></i> 5starbazaar.in পেমেন্ট লিংক তৈরি হয়েছে! কাস্টমার লিংকে ট্যাপ করলেই পেমেন্ট করতে পারবেন।</span><br><span class="text-amber-400 text-[10px]"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
     }
 
-    try {
-        const freshMerchantOrderId = buildUniqueSpotMerchantOrderId(S.activeQrOrderId);
-        const payRes = await fetchPhonePePaymentUrl(
-            freshMerchantOrderId,
-            S.activeQrOrderId,
-            S.activeQrOrderKey,
-            S.activeQrAmount,
-            S.activeQrPhone,
-            S.activeQrCustomerUid || "cod_spot",
-            { forceWebLink: true }
-        );
+    let clean = String(S.activeQrPhone || "").replace(/\D/g, "");
+    if (clean.length === 10) clean = "91" + clean;
+    const msg = `5 Star Bazaar — Order #${S.activeQrOrderId}\nAmount: ₹${parseFloat(S.activeQrAmount || 0).toFixed(2)}\n\nComplete your secure PhonePe / UPI payment using our official 5 Star Bazaar link:\n${spotPayUrl}`;
+    const waUrl = clean ? `https://wa.me/${clean}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
 
-        if (mySession !== S.qrSessionToken || S.activeQrVerified) return;
-
-        if (!payRes.ok || !payRes.paymentUrl) {
-            alert("❌ নতুন WhatsApp লিংক তৈরি ব্যর্থ: " + (payRes.error || "Gateway error"));
-            return;
-        }
-
-        const resolvedId = payRes.orderId || freshMerchantOrderId;
-        S.activeQrMerchantOrderId = resolvedId;
-        S.activeQrPaymentUrl = payRes.paymentUrl;
-        bindSpotPaymentAttemptListener(resolvedId, mySession);
-
-        if (statusBox) {
-            statusBox.innerHTML = `<span class="text-emerald-300 font-bold"><i class="fa-brands fa-whatsapp mr-1"></i> নতুন ফ্রেশ লিংক তৈরি হয়েছে! কাস্টমারকে Chrome-এ খুলে পেমেন্ট করতে বলুন।</span><br><span class="text-amber-400 text-[10px]"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
-        }
-
-        let clean = String(S.activeQrPhone || "").replace(/\D/g, "");
-        if (clean.length === 10) clean = "91" + clean;
-        const msg = `5 Star Bazaar — Order #${S.activeQrOrderId}\nAmount: ₹${parseFloat(S.activeQrAmount || 0).toFixed(2)}\n\nPlease open this official PhonePe / UPI payment link in Chrome browser to pay:\n${payRes.paymentUrl}`;
-        const waUrl = clean ? `https://wa.me/${clean}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-
-        const opened = window.open(waUrl, "_blank");
-        if (!opened) {
-            window.location.href = waUrl;
-        }
-    } finally {
-        S.isCreatingSpotLink = false;
-        if (shareBtn && !S.activeQrVerified) {
-            shareBtn.disabled = false;
-            shareBtn.innerHTML = `<i class="fa-brands fa-whatsapp text-sm"></i> <span>${t("qr_share_wa")}</span>`;
-        }
+    const opened = window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!opened) {
+        window.location.href = waUrl;
     }
 };
 
-// রাইডারের ফোনেই আলাদা ট্যাবে PhonePe-র অফিশিয়াল পেমেন্ট / ডায়নামিক QR পেজ খোলার বাটন
-window.openOfficialPhonePeCheckoutPage = async function() {
+// রাইডারের ফোনেই 5starbazaar.in/api/spotPay হয়ে PhonePe-র অফিশিয়াল Dynamic QR পেজ খুলবে (কোনো রাইডার ডোমেইন লিক ছাড়া!)
+window.openOfficialPhonePeCheckoutPage = function() {
     if (!S.activeQrOrderKey || !S.activeQrOrderId || S.activeQrVerified) return;
-    if (S.isCreatingSpotLink) return;
 
     const mySession = S.qrSessionToken;
-    const openBtn = document.getElementById("btnOpenPhonePeOfficialPage");
     const statusBox = document.getElementById("upiPayLiveStatusTracker");
+    const freshMerchantOrderId = buildUniqueSpotMerchantOrderId(S.activeQrOrderId);
+    const spotPayUrl = buildApprovedSpotPayUrl(
+        freshMerchantOrderId,
+        S.activeQrOrderId,
+        S.activeQrOrderKey,
+        S.activeQrAmount,
+        S.activeQrPhone
+    );
 
-    // মোবাইল ব্রাউজারের পপআপ ব্লকার এড়াতে ক্লিকের সাথে সাথেই নতুন ট্যাব প্রস্তুত করা
-    let payWindow = null;
-    try {
-        payWindow = window.open("", "_blank");
-        if (payWindow && payWindow.document) {
-            payWindow.document.write("<html><body style='background:#090D16;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;'><div style='text-align:center;'><h3>Opening Official PhonePe Page...</h3><p style='color:#94a3b8;font-size:13px;'>Please wait 1-2 seconds</p></div></body></html>");
-        }
-    } catch (e) {
-        payWindow = null;
+    S.activeQrMerchantOrderId = freshMerchantOrderId;
+    S.activeQrPaymentUrl = spotPayUrl;
+    bindSpotPaymentAttemptListener(freshMerchantOrderId, mySession);
+
+    if (statusBox) {
+        statusBox.innerHTML = `<span class="text-purple-300 font-bold"><i class="fa-solid fa-up-right-from-square mr-1"></i> 5starbazaar.in হয়ে PhonePe অফিশিয়াল পেজ খোলা হয়েছে। পেমেন্ট শেষ হলে এখানে ফিরে আসুন।</span><br><span class="text-amber-400 text-[10px]"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
     }
 
-    S.isCreatingSpotLink = true;
-    if (openBtn) {
-        openBtn.disabled = true;
-        openBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-xs"></i> <span>Opening PhonePe Page...</span>`;
-    }
-
-    try {
-        const freshMerchantOrderId = buildUniqueSpotMerchantOrderId(S.activeQrOrderId);
-        const payRes = await fetchPhonePePaymentUrl(
-            freshMerchantOrderId,
-            S.activeQrOrderId,
-            S.activeQrOrderKey,
-            S.activeQrAmount,
-            S.activeQrPhone,
-            S.activeQrCustomerUid || "cod_spot",
-            { forceWebLink: true }
-        );
-
-        if (mySession !== S.qrSessionToken || S.activeQrVerified) {
-            if (payWindow && !payWindow.closed) try { payWindow.close(); } catch (e) {}
-            return;
-        }
-
-        if (!payRes.ok || !payRes.paymentUrl) {
-            if (payWindow && !payWindow.closed) try { payWindow.close(); } catch (e) {}
-            alert("❌ PhonePe পেজ ওপেন ব্যর্থ: " + (payRes.error || "Gateway error"));
-            return;
-        }
-
-        const resolvedId = payRes.orderId || freshMerchantOrderId;
-        S.activeQrMerchantOrderId = resolvedId;
-        S.activeQrPaymentUrl = payRes.paymentUrl;
-        bindSpotPaymentAttemptListener(resolvedId, mySession);
-
-        if (statusBox) {
-            statusBox.innerHTML = `<span class="text-purple-300 font-bold"><i class="fa-solid fa-up-right-from-square mr-1"></i> PhonePe অফিশিয়াল পেজ খোলা হয়েছে। পেমেন্ট শেষ হলে এখানে ফিরে আসুন।</span><br><span class="text-amber-400 text-[10px]"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
-        }
-
-        if (payWindow && !payWindow.closed) {
-            payWindow.location.href = payRes.paymentUrl;
-        } else {
-            const fallbackWin = window.open(payRes.paymentUrl, "_blank");
-            if (!fallbackWin) {
-                window.location.href = payRes.paymentUrl;
-            }
-        }
-    } finally {
-        S.isCreatingSpotLink = false;
-        if (openBtn && !S.activeQrVerified) {
-            openBtn.disabled = false;
-            openBtn.innerHTML = `<i class="fa-solid fa-up-right-from-square text-xs"></i> <span>Open PhonePe Official Page (QR / Pay)</span>`;
-        }
+    // noopener,noreferrer ব্যবহার করায় PhonePe-তে কখনোই 5-star-rider.vercel.app Referer যাবে না
+    const opened = window.open(spotPayUrl, "_blank", "noopener,noreferrer");
+    if (!opened) {
+        window.location.href = spotPayUrl;
     }
 };
 
@@ -525,7 +394,7 @@ window.retryDynamicUpiQrNow = function() {
     window.openDynamicUpiQrGeneratorModal(S.activeQrOrderKey, S.activeQrOrderId, S.activeQrAmount);
 };
 
-window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount) {
+window.openDynamicUpiQrGeneratorModal = function(orderKey, orderId, amount) {
     cleanupPhonePeQrMonitors();
     S.qrSessionToken = (S.qrSessionToken || 0) + 1;
     const mySession = S.qrSessionToken;
@@ -535,17 +404,17 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     const cleanOrderId = String(orderId || o.orderId || orderKey).trim().replace(/^#/, "");
     const merchantOrderId = buildUniqueSpotMerchantOrderId(cleanOrderId);
     const customerPhone = o.shippingAddress?.phone || o.customerPhone || o.userPhone || o.phone || "";
+    const spotPayUrl = buildApprovedSpotPayUrl(merchantOrderId, cleanOrderId, orderKey, amtNum, customerPhone);
 
     S.activeQrOrderKey = orderKey;
     S.activeQrOrderId = cleanOrderId;
     S.activeQrMerchantOrderId = merchantOrderId;
     S.activeQrAmount = amtNum;
-    S.activeQrPaymentUrl = "";
+    S.activeQrPaymentUrl = spotPayUrl;
     S.activeQrIsDirectUpi = false;
     S.activeQrPhone = customerPhone;
     S.activeQrCustomerUid = o.customerUid || "cod_spot";
     S.activeQrVerified = false;
-    S.isCreatingSpotLink = false;
 
     const modal = document.getElementById("dynamicUpiQrModalOverlay");
     const qrWrap = document.getElementById("phonePeQrViewportWrap");
@@ -578,7 +447,7 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     }
     if (proceedBtn) proceedBtn.classList.add("hidden");
     if (amtEl) amtEl.innerText = "₹" + amtNum.toFixed(2);
-    if (orderLbl) orderLbl.innerText = `Order #${cleanOrderId} • Official PhonePe Gateway`;
+    if (orderLbl) orderLbl.innerText = `Order #${cleanOrderId} • 5starbazaar.in Verified Pay`;
     if (qrImg) {
         qrImg.onload = null;
         qrImg.onerror = null;
@@ -587,11 +456,8 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     }
     setPhonePeQrLoadingSpinnerHtml(`
         <i class="fa-solid fa-spinner fa-spin text-2xl text-sky-600"></i>
-        <span class="text-[10px] font-bold">Generating PhonePe QR...</span>
+        <span class="text-[10px] font-bold">Loading Verified QR...</span>
     `);
-    if (statusBox) {
-        statusBox.innerHTML = `<span class="text-sky-400 font-bold"><i class="fa-solid fa-spinner fa-spin mr-1"></i> PhonePe পেমেন্ট QR তৈরি হচ্ছে...</span>`;
-    }
 
     if (modal && modal.classList.contains("hidden")) {
         modal.classList.remove("hidden");
@@ -625,62 +491,39 @@ window.openDynamicUpiQrGeneratorModal = async function(orderKey, orderId, amount
     S.unsubs.qrPayment = onValue(ref(db, `payments/${sanitizeSpotFirebaseKey(cleanOrderId)}`), handlePaymentNodeSnap, () => {});
     S.unsubs.qrPaymentAttempt = onValue(ref(db, `payments/${sanitizeSpotFirebaseKey(merchantOrderId)}`), handlePaymentNodeSnap, () => {});
 
-    // 3. Request Official PhonePe Checkout URL with unique merchantOrderId & render as QR Code
-    const payRes = await fetchPhonePePaymentUrl(merchantOrderId, cleanOrderId, orderKey, amtNum, customerPhone, o.customerUid, { forceWebLink: false });
-    if (mySession !== S.qrSessionToken || S.activeQrVerified) return;
-
-    if (payRes.ok && payRes.qrData) {
-        S.activeQrMerchantOrderId = payRes.orderId || merchantOrderId;
-        S.activeQrPaymentUrl = payRes.paymentUrl || payRes.qrData;
-        S.activeQrIsDirectUpi = payRes.upiQrActive === true;
-
-        const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(payRes.qrData)}`;
-
-        if (orderLbl) {
-            orderLbl.innerText = S.activeQrIsDirectUpi
-                ? `Order #${cleanOrderId} • Direct UPI QR (PhonePe / GPay / Paytm)`
-                : `Order #${cleanOrderId} • PhonePe Web Link QR (Tap "Open Link")`;
-        }
-
-        if (qrImg) {
-            qrImg.onload = () => {
-                if (mySession !== S.qrSessionToken) return;
-                document.getElementById("phonePeQrLoadingSpinner")?.classList.add("hidden");
-                qrImg.classList.remove("hidden");
-            };
-            qrImg.onerror = () => {
-                if (mySession !== S.qrSessionToken) return;
-                renderPhonePeQrErrorState("QR ছবি লোড হয়নি — নিচের Share Link দিয়ে পেমেন্ট নিন বা Retry চাপুন");
-            };
-            qrImg.src = qrApiUrl;
-        }
-
-        if (statusBox) {
-            if (S.activeQrIsDirectUpi) {
-                statusBox.innerHTML = `<span class="text-emerald-400 font-bold"><i class="fa-solid fa-qrcode mr-1"></i> ডাইরেক্ট UPI QR চালু — যেকোনো UPI অ্যাপে স্ক্যান করলেই পেমেন্ট হবে।</span><br><span class="text-amber-400 text-[10px]"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span>`;
-            } else {
-                statusBox.innerHTML = `<span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span><br><span class="text-[10px] text-sky-300">টিপস: নিচের Share Link পাঠান বা Open PhonePe Official Page ব্যবহার করুন।</span>`;
-            }
-        }
-
-        // 4. Auto-poll PhonePe server status every 4s (max 45 polls = 3 min)
-        let pollAttempts = 0;
-        S.qrPollTimer = setInterval(() => {
-            pollAttempts++;
-            if (S.activeQrVerified || mySession !== S.qrSessionToken || pollAttempts > 45) {
-                if (S.qrPollTimer) { clearInterval(S.qrPollTimer); S.qrPollTimer = null; }
-                return;
-            }
-            window.recheckPhonePeCodStatusNow(true);
-        }, 4000);
-    } else {
-        renderPhonePeQrErrorState(payRes.error);
+    // 3. Render Instant QR Code pointing to Approved Domain https://5starbazaar.in/api/spotPay
+    const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(spotPayUrl)}`;
+    if (qrImg) {
+        qrImg.onload = () => {
+            if (mySession !== S.qrSessionToken) return;
+            document.getElementById("phonePeQrLoadingSpinner")?.classList.add("hidden");
+            qrImg.classList.remove("hidden");
+        };
+        qrImg.onerror = () => {
+            if (mySession !== S.qrSessionToken) return;
+            renderPhonePeQrErrorState("QR ছবি লোড হয়নি — নিচের Open PhonePe Official Page বা Share Link ব্যবহার করুন");
+        };
+        qrImg.src = qrApiUrl;
     }
+
+    if (statusBox) {
+        statusBox.innerHTML = `<span class="text-amber-400 font-bold"><i class="fa-solid fa-spinner animate-spin mr-1"></i> ${t("qr_waiting_webhook")}</span><br><span class="text-[10px] text-sky-300">দোকানের মতো PhonePe QR দেখাতে নিচের <b>Open PhonePe Official Page</b> চাপুন, অথবা কাস্টমারকে <b>Share Link</b> পাঠান।</span>`;
+    }
+
+    // 4. Auto-poll PhonePe server status every 4s (max 45 polls = 3 min)
+    let pollAttempts = 0;
+    S.qrPollTimer = setInterval(() => {
+        pollAttempts++;
+        if (S.activeQrVerified || mySession !== S.qrSessionToken || pollAttempts > 45) {
+            if (S.qrPollTimer) { clearInterval(S.qrPollTimer); S.qrPollTimer = null; }
+            return;
+        }
+        window.recheckPhonePeCodStatusNow(true);
+    }, 4000);
 };
 
 window.closeDynamicUpiQrModal = function() {
     S.qrSessionToken = (S.qrSessionToken || 0) + 1;
-    S.isCreatingSpotLink = false;
     cleanupPhonePeQrMonitors();
     document.getElementById("dynamicUpiQrModalOverlay")?.classList.add("hidden");
 };
