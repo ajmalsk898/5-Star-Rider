@@ -1284,9 +1284,14 @@ window.executeFinalSecureDeliverySubmit = function() {
         if (!baseFee || isNaN(baseFee) || baseFee <= 0) baseFee = parseFloat(rProf.perDeliveryFee) || 10;
         const lockedRiderFee = riderFromPaise(riderToPaise(newTargetStatus === "Replacement Delivered" ? (baseFee * 2) : baseFee));
 
-        update(ref(db, `orders/${S.processingOrderKey}`), {
+        const policyDays = parseInt(window.__riderGlobalPolicyDays || 7, 10) || 7;
+        const policyMs = policyDays * 24 * 60 * 60 * 1000;
+        const existingSnap = (targetedOrder.settlementSnapshot && typeof targetedOrder.settlementSnapshot === "object")
+            ? targetedOrder.settlementSnapshot
+            : null;
+
+        const otpOrderPatch = {
             status: newTargetStatus,
-            deliveredAt: nowTs,
             lastUpdated: nowTs,
             deliveredByRider: true,
             deliveredRiderId: String(S.riderId).trim().toUpperCase(),
@@ -1297,7 +1302,61 @@ window.executeFinalSecureDeliverySubmit = function() {
                 riderId: String(S.riderId).trim().toUpperCase(),
                 lockedAt: nowTs
             }
-        }).then(() => {
+        };
+
+        if (newTargetStatus === "Picked Up Successfully") {
+            // Return Pickup Completed: IMMEDIATELY clear Hold Wallet escrow & flag return penalty!
+            otpOrderPatch.returnPickupCompletedAt = nowTs;
+            otpOrderPatch.escrowHeldAmount = 0;
+            otpOrderPatch.escrowReleaseAt = null;
+            otpOrderPatch.escrowSettled = false;
+            otpOrderPatch.escrowSettledToWithdrawable = false;
+            otpOrderPatch.settledAmount = null;
+            otpOrderPatch.returnPenaltyDeducted = true;
+            if (existingSnap && existingSnap.deliveryFee !== undefined) {
+                const delivP = riderToPaise(existingSnap.deliveryFee || 0);
+                const pickP = riderToPaise(existingSnap.returnPickupCharge !== undefined ? existingSnap.returnPickupCharge : 40);
+                otpOrderPatch.returnPenaltyAmount = riderFromPaise(delivP + pickP);
+            }
+        } else if (newTargetStatus === "Replacement Delivered") {
+            // Replacement Delivered: deduct 2nd delivery fee from 1st net payout (no 2nd comm) & restart 7-day Hold timer!
+            otpOrderPatch.deliveredAt = nowTs;
+            otpOrderPatch.replacementDeliveredAt = nowTs;
+            otpOrderPatch.earlyReleasedByAdmin = false;
+            if (existingSnap && existingSnap.netPayout !== undefined) {
+                const repNetPaise = riderToPaise(existingSnap.netPayout) - riderToPaise(existingSnap.deliveryFee || 0);
+                const repNet = riderFromPaise(repNetPaise);
+                if (repNetPaise < 0) {
+                    otpOrderPatch.escrowHeldAmount = 0;
+                    otpOrderPatch.escrowReleaseAt = null;
+                    otpOrderPatch.escrowSettled = true;
+                    otpOrderPatch.escrowSettledToWithdrawable = true;
+                    otpOrderPatch.settledAmount = repNet;
+                    otpOrderPatch.escrowSettledAt = nowTs;
+                } else {
+                    otpOrderPatch.escrowHeldAmount = repNet;
+                    otpOrderPatch.escrowReleaseAt = nowTs + policyMs;
+                    otpOrderPatch.escrowSettled = false;
+                    otpOrderPatch.escrowSettledToWithdrawable = false;
+                    otpOrderPatch.settledAmount = null;
+                    otpOrderPatch.escrowSettledAt = null;
+                }
+            } else {
+                otpOrderPatch.escrowReleaseAt = nowTs + policyMs;
+                otpOrderPatch.escrowSettled = false;
+                otpOrderPatch.escrowSettledToWithdrawable = false;
+                otpOrderPatch.settledAmount = null;
+                otpOrderPatch.escrowSettledAt = null;
+            }
+        } else {
+            // First-time Delivered: start 7-day Hold timer
+            otpOrderPatch.deliveredAt = nowTs;
+            otpOrderPatch.escrowReleaseAt = nowTs + policyMs;
+            otpOrderPatch.escrowSettled = false;
+            otpOrderPatch.escrowSettledToWithdrawable = false;
+        }
+
+        update(ref(db, `orders/${S.processingOrderKey}`), otpOrderPatch).then(() => {
             playPaymentSuccessChime();
             alert(successMessage);
             window.closeSecureOtpModal();
