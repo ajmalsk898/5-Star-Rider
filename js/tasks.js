@@ -108,11 +108,16 @@ window.sendWhatsAppOutreachMessage = function(realPhoneNumber, orderId) {
 };
 
 window.toggleWalletAccordionItemDisplay = function(wrapperEl) {
-    wrapperEl.classList.toggle("dropdown-open");
+    if (!wrapperEl) return;
+    const isNowOpen = wrapperEl.classList.toggle("dropdown-open");
+    const bodyEl = wrapperEl.querySelector(".dropdown-content");
+    if (bodyEl) {
+        bodyEl.classList.toggle("hidden", !isNowOpen);
+    }
     const icon = wrapperEl.querySelector(".accordion-chevron");
     if (icon) {
-        icon.classList.toggle("fa-chevron-down");
-        icon.classList.toggle("fa-chevron-up");
+        icon.classList.toggle("fa-chevron-down", !isNowOpen);
+        icon.classList.toggle("fa-chevron-up", isNowOpen);
     }
 };
 
@@ -886,21 +891,29 @@ window.processAndRenderRiderEngine = function() {
         );
 
         if (isAssignableQueueStatus) todayAssignedCounter++;
-        if (isInTransitStatus) { todayTransitCounter++; todayAssignedCounter++; }
+        if (isInTransitStatus) todayTransitCounter++;
         if (isCompletedByRider) {
-            const doneTs = Number(o.deliveredAt || o.lastUpdated || o.timestamp || 0);
+            const doneTs = status === "Picked Up Successfully"
+                ? Number(o.returnPickupCompletedAt || o.lastUpdated || o.deliveredAt || o.timestamp || 0)
+                : (status === "Replacement Delivered"
+                    ? Number(o.replacementDeliveredAt || o.deliveredAt || o.lastUpdated || o.timestamp || 0)
+                    : Number(o.deliveredAt || o.lastUpdated || o.timestamp || 0));
             if (doneTs >= todayStartMs) {
                 todayDeliveredCounter++;
-                todayAssignedCounter++;
             }
         }
 
         if (isCompletedByRider || status === "Delivery Failed") {
+            const histTs = status === "Picked Up Successfully"
+                ? Number(o.returnPickupCompletedAt || o.lastUpdated || o.deliveredAt || o.timestamp || Date.now())
+                : (status === "Replacement Delivered"
+                    ? Number(o.replacementDeliveredAt || o.deliveredAt || o.lastUpdated || o.timestamp || Date.now())
+                    : Number(o.deliveredAt || o.failedAt || o.lastUpdated || o.timestamp || Date.now()));
             historicalDeliveryList.push({
                 key,
                 obj: o,
                 total: orderGrandTotal,
-                timestamp: o.deliveredAt || o.failedAt || o.lastUpdated || o.timestamp || Date.now()
+                timestamp: histTs
             });
         }
 
@@ -1104,7 +1117,7 @@ window.processAndRenderRiderEngine = function() {
     }
     if (incentiveTitleEl) {
         incentiveTitleEl.innerHTML = dailyGoalBenchmark > 0
-            ? `🎁 <strong>${safeOfferReason}:</strong> ${dailyGoalBenchmark} Deliveries`
+            ? `🎁 <strong>${safeOfferReason}</strong> (${todayDeliveredCounter}/${dailyGoalBenchmark})`
             : `🎁 <strong>${safeOfferReason}</strong>`;
     }
     if (incentiveBadge) {
@@ -1120,6 +1133,7 @@ window.processAndRenderRiderEngine = function() {
         }
     }
 
+    setTxt("riderLifetimeHistoryBadge", historicalDeliveryList.length);
     if (homeHistoryBox) {
         historicalDeliveryList.sort((x, y) => y.timestamp - x.timestamp);
         if (historicalDeliveryList.length === 0) {
@@ -1149,7 +1163,7 @@ window.processAndRenderRiderEngine = function() {
                             </div>
                             <div class="text-right font-mono font-black text-slate-200">₹${item.total}</div>
                         </div>
-                        <div class="dropdown-content bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 text-[10px]">
+                        <div class="dropdown-content hidden bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 text-[10px]">
                             <p class="text-slate-400"><i class="fa-solid fa-calendar text-[9px] mr-1"></i> <strong>তারিখ ও সময়:</strong> ${dateText} @ ${timeText}</p>
                             <p class="text-slate-400 mt-0.5"><i class="fa-solid fa-user text-[9px] mr-1"></i> <strong>গ্রাহক:</strong> ${item.obj.shippingAddress?.fullname || item.obj.customerName || item.obj.userName || "N/A"}</p>
                             ${failureBlockHtml}
