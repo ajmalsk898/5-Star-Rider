@@ -20,7 +20,7 @@ function rebuildMergedOrdersCache() {
         const st = String(o.status || "Pending");
         return st === "Pending" || st === "Packed" || st === "Shipped" ||
             st === "Replacement Requested" || st === "Return Requested" ||
-            st === "Replace Packed" || st === "Return Accepted & Packed";
+            st === "Replace Packed" || st === "Replacement Accepted & Packed" || st === "Return Accepted & Packed";
     }).length;
 
     if (S.previousTaskCount > 0 && activeCount > S.previousTaskCount && S.isOnDuty) {
@@ -840,6 +840,47 @@ window.processAndRenderRiderEngine = function() {
     const fee03 = parseFloat(activeRiderData.fee_0_3kg || activeRiderData.perDeliveryFee || 10);
     const feeAbove3 = parseFloat(activeRiderData.fee_above_3kg || 20);
     const rIdStr = String(S.riderId || "").trim().toUpperCase();
+    const rPhoneStr = activeRiderData.phone ? String(activeRiderData.phone).trim().toUpperCase() : "";
+    const isThisRider = (x) => {
+        const up = String(x || "").trim().toUpperCase();
+        return !!up && (up === rIdStr || (rPhoneStr && up === rPhoneStr));
+    };
+
+    const calcSingleRiderFeePaise = (o) => {
+        const pWeight = parseFloat(o.weight || o.productWeight || (o.items && o.items[0] && o.items[0].weight) || 0.5);
+        let orderRiderFee = (pWeight <= 3) ? fee03 : feeAbove3;
+        if (!orderRiderFee || isNaN(orderRiderFee) || orderRiderFee <= 0) {
+            orderRiderFee = parseFloat(activeRiderData.perDeliveryFee) || 10;
+        }
+        return riderToPaise(orderRiderFee);
+    };
+
+    // Deduplicated Per-Trip Earnings Map (`${orderKey}_${tripType}`) combining permanent tripLedger + live ordersCache
+    // Guarantees Rider A NEVER loses Trip 1's fee even when Admin reassigns the order to Rider B for Return/Replacement!
+    const myCompletedTripsMap = new Map();
+    if (activeRiderData.tripLedger && typeof activeRiderData.tripLedger === "object") {
+        Object.keys(activeRiderData.tripLedger).forEach(tLedgerKey => {
+            const tr = activeRiderData.tripLedger[tLedgerKey];
+            if (!tr || typeof tr !== "object") return;
+            const feeP = riderToPaise(tr.fee || 0);
+            if (feeP <= 0) return;
+            const tripType = String(tr.tripType || "DELIVERY").toUpperCase();
+            const oKey = String(tr.orderKey || tLedgerKey.replace(/_(DELIVERY|REPLACEMENT|RETURN_PICKUP)$/i, ""));
+            const uniq = `${oKey}_${tripType}`;
+            myCompletedTripsMap.set(uniq, {
+                orderKey: oKey,
+                orderId: tr.orderId || oKey,
+                tripType,
+                feePaise: feeP,
+                isCod: tr.isCod === true,
+                codAmountPaise: tr.isCod === true ? riderToPaise(tr.codAmount || 0) : 0,
+                codHandedOver: tr.codHandedOver === true,
+                status: tr.status || (tripType === "REPLACEMENT" ? "Replacement Delivered" : (tripType === "RETURN_PICKUP" ? "Picked Up Successfully" : "Delivered")),
+                completedAt: Number(tr.completedAt || 0),
+                fromProfileLedger: true
+            });
+        });
+    }
 
     // Priority sort: Premium Tatkal -> Tatkal -> Newest first
     const sortedKeys = Object.keys(S.ordersCache || {}).sort((a, b) => {
@@ -872,69 +913,105 @@ window.processAndRenderRiderEngine = function() {
         const isAssignableQueueStatus = (
             status === "Pending" || status === "Packed" || status === "Shipped" ||
             status === "Replacement Requested" || status === "Return Requested" ||
-            status === "Replace Packed" || status === "Return Accepted & Packed"
+            status === "Replace Packed" || status === "Replacement Accepted & Packed" || status === "Return Accepted & Packed"
         );
         const isInTransitStatus = (
             status === "Out For Delivery" || status === "Replace Out for Delivery" || status === "Out for Pickup"
         );
-        const isPreOrDeadStatus = (
-            status === "Pending" || status === "Packed" || status === "Shipped" ||
-            status === "Out For Delivery" || status === "Delivery Failed" ||
-            status === "Failed" || status === "Cancelled" || status === "Unsuccessful"
-        );
-        const isCompletedByRider = !isPreOrDeadStatus && (
+        const isDeadStatus = (status === "Failed" || status === "Cancelled" || status === "Unsuccessful");
+        const isFinalCompletedStatus = (
             status === "Delivered" ||
             status === "Replacement Delivered" ||
+            status === "Return Rejected" ||
+            status === "Replacement Rejected" ||
             status === "Picked Up Successfully" ||
-            o.deliveredByRider === true ||
-            (o.deliveredRiderId && String(o.deliveredRiderId).trim().toUpperCase() === rIdStr)
+            status === "Returned"
         );
 
-        if (isAssignableQueueStatus) todayAssignedCounter++;
-        if (isInTransitStatus) todayTransitCounter++;
-        if (isCompletedByRider) {
-            const doneTs = status === "Picked Up Successfully"
-                ? Number(o.returnPickupCompletedAt || o.lastUpdated || o.deliveredAt || o.timestamp || 0)
-                : (status === "Replacement Delivered"
-                    ? Number(o.replacementDeliveredAt || o.deliveredAt || o.lastUpdated || o.timestamp || 0)
-                    : Number(o.deliveredAt || o.lastUpdated || o.timestamp || 0));
-            if (doneTs >= todayStartMs) {
-                todayDeliveredCounter++;
+        // Extract this rider's locked completed trips on this order (supports Same-Rider 2x & Multi-Rider split!)
+        const orderOwnTrips = [];
+        if (!isDeadStatus && status !== "Pending" && status !== "Packed" && status !== "Shipped" && status !== "Out For Delivery" && status !== "Delivery Failed") {
+            if (o.riderTrips && typeof o.riderTrips === "object") {
+                Object.keys(o.riderTrips).forEach(tKey => {
+                    const tr = o.riderTrips[tKey];
+                    if (!tr || !isThisRider(tr.riderId)) return;
+                    const fP = riderToPaise(tr.fee || 0);
+                    if (fP <= 0) return;
+                    const tType = String(tr.tripType || tKey).toUpperCase();
+                    orderOwnTrips.push({
+                        tripType: tType,
+                        feePaise: fP,
+                        status: tr.status || (tType === "REPLACEMENT" ? "Replacement Delivered" : (tType === "RETURN_PICKUP" ? "Picked Up Successfully" : "Delivered")),
+                        completedAt: Number(tr.completedAt || o.deliveredAt || o.lastUpdated || o.timestamp || 0)
+                    });
+                });
+            } else {
+                // Legacy orders without riderTrips
+                const origR = String(o.deliveredRiderId || (o.riderEarningSnapshot && o.riderEarningSnapshot.riderId) || o.deliveryId || o.riderId || "").trim();
+                const currR = String(o.replacementRiderId || o.returnPickupRiderId || o.deliveryId || o.riderId || origR || "").trim();
+                const baseP = calcSingleRiderFeePaise(o);
+                if (status === "Delivered" || status === "Return Rejected" || status === "Replacement Rejected" || ((isAssignableQueueStatus || isInTransitStatus) && (o.deliveredByRider === true || !!o.deliveredRiderId || !!o.deliveredAt))) {
+                    if (isThisRider(origR)) {
+                        const f1 = (o.riderEarningSnapshot && Number(o.riderEarningSnapshot.fee || 0) > 0 && o.riderEarningSnapshot.status !== "Replacement Delivered")
+                            ? riderToPaise(o.riderEarningSnapshot.fee)
+                            : baseP;
+                        orderOwnTrips.push({ tripType: "DELIVERY", feePaise: f1, status: "Delivered", completedAt: Number(o.deliveredAt || o.lastUpdated || o.timestamp || 0) });
+                    }
+                } else if (status === "Replacement Delivered") {
+                    if (isThisRider(origR) && isThisRider(currR) && o.riderEarningSnapshot && Number(o.riderEarningSnapshot.fee || 0) > 0 && o.riderEarningSnapshot.status === "Replacement Delivered") {
+                        const snapP = riderToPaise(o.riderEarningSnapshot.fee);
+                        const f1 = Math.floor(snapP / 2);
+                        orderOwnTrips.push({ tripType: "DELIVERY", feePaise: f1, status: "Delivered", completedAt: Number(o.deliveredAt || o.timestamp || 0) });
+                        orderOwnTrips.push({ tripType: "REPLACEMENT", feePaise: snapP - f1, status: "Replacement Delivered", completedAt: Number(o.replacementDeliveredAt || o.deliveredAt || o.lastUpdated || o.timestamp || 0) });
+                    } else {
+                        if (isThisRider(origR)) orderOwnTrips.push({ tripType: "DELIVERY", feePaise: baseP, status: "Delivered", completedAt: Number(o.deliveredAt || o.timestamp || 0) });
+                        if (isThisRider(currR)) orderOwnTrips.push({ tripType: "REPLACEMENT", feePaise: baseP, status: "Replacement Delivered", completedAt: Number(o.replacementDeliveredAt || o.deliveredAt || o.lastUpdated || o.timestamp || 0) });
+                    }
+                } else if (status === "Picked Up Successfully" || status === "Returned") {
+                    if (isThisRider(origR)) orderOwnTrips.push({ tripType: "DELIVERY", feePaise: baseP, status: "Delivered", completedAt: Number(o.deliveredAt || o.timestamp || 0) });
+                    if (isThisRider(currR)) orderOwnTrips.push({ tripType: "RETURN_PICKUP", feePaise: baseP, status: "Picked Up Successfully", completedAt: Number(o.returnPickupCompletedAt || o.lastUpdated || o.deliveredAt || o.timestamp || 0) });
+                }
             }
         }
 
-        if (isCompletedByRider || status === "Delivery Failed") {
-            const histTs = status === "Picked Up Successfully"
-                ? Number(o.returnPickupCompletedAt || o.lastUpdated || o.deliveredAt || o.timestamp || Date.now())
-                : (status === "Replacement Delivered"
-                    ? Number(o.replacementDeliveredAt || o.deliveredAt || o.lastUpdated || o.timestamp || Date.now())
-                    : Number(o.deliveredAt || o.failedAt || o.lastUpdated || o.timestamp || Date.now()));
+        let didTrip1Delivery = false;
+        orderOwnTrips.forEach(tr => {
+            if (tr.tripType === "DELIVERY") didTrip1Delivery = true;
+            myCompletedTripsMap.set(`${key}_${tr.tripType}`, {
+                orderKey: key,
+                orderId: o.orderId || key,
+                tripType: tr.tripType,
+                feePaise: tr.feePaise,
+                status: tr.status,
+                completedAt: tr.completedAt,
+                obj: o,
+                total: orderGrandTotal
+            });
+        });
+
+        // Board active counters (When OFF DUTY, New Tasks shows 0 to match OFF-DUTY empty screen!)
+        if (S.isOnDuty && isAssignableQueueStatus) todayAssignedCounter++;
+        if (isInTransitStatus) todayTransitCounter++;
+
+        // Delivery Failed history entry
+        if (status === "Delivery Failed") {
             historicalDeliveryList.push({
                 key,
                 obj: o,
+                displayStatus: "Delivery Failed",
+                isSuccess: false,
+                tripFee: 0,
                 total: orderGrandTotal,
-                timestamp: histTs
+                timestamp: Number(o.failedAt || o.lastUpdated || o.timestamp || Date.now())
             });
         }
 
         const isVerifiedPrepaid = isOrderVerifiedPrepaid(o);
         const isOrderRefunded = (o.paymentStatus === "REFUNDED" || !!o.refundTxnId);
 
-        if (isCompletedByRider) {
-            let earnedPaise = 0;
-            if (o.riderEarningSnapshot && Number(o.riderEarningSnapshot.fee || 0) > 0) {
-                earnedPaise = riderToPaise(o.riderEarningSnapshot.fee);
-            } else {
-                const pWeight = parseFloat(o.weight || o.productWeight || (o.items && o.items[0] && o.items[0].weight) || 0.5);
-                let orderRiderFee = (pWeight <= 3) ? fee03 : feeAbove3;
-                if (!orderRiderFee || isNaN(orderRiderFee) || orderRiderFee <= 0) {
-                    orderRiderFee = parseFloat(activeRiderData.perDeliveryFee) || 10;
-                }
-                earnedPaise = riderToPaise(status === "Replacement Delivered" ? (orderRiderFee * 2) : orderRiderFee);
-            }
-            baseEarningPaise += earnedPaise;
-
-            const isCod = !isVerifiedPrepaid && status !== "Picked Up Successfully" && !isOrderRefunded;
+        // COD Cash-in-Hand strictly for Trip 1 (DELIVERY) rider when not prepaid, not returned, not refunded, not handed over
+        if (didTrip1Delivery) {
+            const isCod = !isVerifiedPrepaid && status !== "Picked Up Successfully" && status !== "Returned" && !isOrderRefunded;
             const isHandedOver = o.cashHandedOverToAdmin === true;
             if (isCod && !isHandedOver) {
                 totalCashCollectedPaise += riderToPaise(orderGrandTotal);
@@ -944,7 +1021,8 @@ window.processAndRenderRiderEngine = function() {
         const currentOrderSellerLabel = resolveSellerDisplayName(o);
         const originalOrderIdStr = o.orderId || key;
 
-        if (!isCompletedByRider && status !== "Delivery Failed" && status !== "Cancelled" && status !== "Unsuccessful") {
+        // Sellers Load includes ALL non-final, non-dead orders (including ongoing Return Pickup & Replacement!)
+        if (!isFinalCompletedStatus && !isDeadStatus && status !== "Delivery Failed") {
             if (!sellerMapCounter[currentOrderSellerLabel]) {
                 sellerMapCounter[currentOrderSellerLabel] = [];
             }
@@ -1066,6 +1144,31 @@ window.processAndRenderRiderEngine = function() {
         }
     });
 
+    // Aggregate all deduplicated completed trips (both active ordersCache & preserved tripLedger from reassigned orders!)
+    myCompletedTripsMap.forEach((tr) => {
+        baseEarningPaise += (tr.feePaise || 0);
+        // Include unpaid COD for reassigned orders where this rider completed Trip 1 (DELIVERY)
+        if (!tr.obj && tr.tripType === "DELIVERY" && tr.isCod === true && tr.codHandedOver !== true && (tr.codAmountPaise || 0) > 0) {
+            totalCashCollectedPaise += tr.codAmountPaise;
+        }
+        if (Number(tr.completedAt || 0) >= todayStartMs) {
+            todayDeliveredCounter++;
+        }
+        const tripLabel = tr.tripType === "REPLACEMENT"
+            ? "REPLACEMENT DELIVERED"
+            : (tr.tripType === "RETURN_PICKUP" ? "RETURN PICKED UP" : "DELIVERED");
+        historicalDeliveryList.push({
+            key: tr.orderKey,
+            obj: tr.obj || { orderId: tr.orderId, status: tr.status, customerName: "Verified Trip" },
+            displayStatus: tripLabel,
+            isSuccess: true,
+            tripFee: riderFromPaise(tr.feePaise),
+            total: tr.total !== undefined ? tr.total : riderFromPaise(tr.feePaise),
+            hasOrderTotal: tr.total !== undefined,
+            timestamp: Number(tr.completedAt || Date.now())
+        });
+    });
+
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
     setTxt("boardStatAssigned", todayAssignedCounter);
     setTxt("boardStatTransit", todayTransitCounter);
@@ -1140,7 +1243,7 @@ window.processAndRenderRiderEngine = function() {
             homeHistoryBox.innerHTML = `<p class="text-[10px] text-slate-600 font-sans text-center py-8">${t("empty_history")}</p>`;
         } else {
             historicalDeliveryList.forEach(item => {
-                const isSuccess = (item.obj.status === "Delivered" || item.obj.status === "Replacement Delivered" || item.obj.status === "Picked Up Successfully" || item.obj.deliveredByRider === true);
+                const isSuccess = item.isSuccess === true;
                 const statusBadgeStyle = isSuccess
                     ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                     : "bg-red-500/10 text-red-400 border border-red-500/20";
@@ -1150,6 +1253,9 @@ window.processAndRenderRiderEngine = function() {
                 const failureBlockHtml = (!isSuccess && item.obj.failureReason)
                     ? `<p class="text-red-400 font-sans text-[10px] mt-1 bg-red-950/20 p-1.5 rounded border border-red-900/30"><i class="fa-solid fa-triangle-exclamation text-[9px] mr-1"></i><strong>কারণ:</strong> ${item.obj.failureReason}</p>`
                     : "";
+                const rightAmtHtml = item.hasOrderTotal
+                    ? `<p class="font-mono font-black text-slate-200">₹${item.total}</p>${item.tripFee > 0 ? `<p class="text-[9px] font-mono text-emerald-400 font-bold">+₹${item.tripFee.toFixed(0)} Fee</p>` : ''}`
+                    : `<p class="font-mono font-black text-emerald-400">+₹${(item.tripFee || item.total || 0).toFixed(0)} Fee</p>`;
 
                 homeHistoryBox.innerHTML += `
                     <div class="bg-slate-950 rounded-xl border border-slate-900 transition duration-200" onclick="toggleWalletAccordionItemDisplay(this)">
@@ -1158,10 +1264,10 @@ window.processAndRenderRiderEngine = function() {
                                 <i class="fa-solid fa-chevron-down text-slate-600 text-[10px] accordion-chevron"></i>
                                 <div>
                                     <p class="font-mono text-slate-300 font-bold">ID: #${item.obj.orderId || item.key}</p>
-                                    <span class="text-[8px] px-1.5 py-0.5 rounded font-bold uppercase ${statusBadgeStyle}">${item.obj.status}</span>
+                                    <span class="text-[8px] px-1.5 py-0.5 rounded font-bold uppercase ${statusBadgeStyle}">${item.displayStatus || item.obj.status}</span>
                                 </div>
                             </div>
-                            <div class="text-right font-mono font-black text-slate-200">₹${item.total}</div>
+                            <div class="text-right">${rightAmtHtml}</div>
                         </div>
                         <div class="dropdown-content hidden bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 text-[10px]">
                             <p class="text-slate-400"><i class="fa-solid fa-calendar text-[9px] mr-1"></i> <strong>তারিখ ও সময়:</strong> ${dateText} @ ${timeText}</p>
@@ -1296,27 +1402,80 @@ window.executeFinalSecureDeliverySubmit = function() {
         const pWeight = parseFloat(targetedOrder.weight || targetedOrder.productWeight || (targetedOrder.items && targetedOrder.items[0] && targetedOrder.items[0].weight) || 0.5);
         let baseFee = (pWeight <= 3) ? rFee03 : rFeeAbove3;
         if (!baseFee || isNaN(baseFee) || baseFee <= 0) baseFee = parseFloat(rProf.perDeliveryFee) || 10;
-        const lockedRiderFee = riderFromPaise(riderToPaise(newTargetStatus === "Replacement Delivered" ? (baseFee * 2) : baseFee));
+        const singleTripFee = riderFromPaise(riderToPaise(baseFee));
+        const myRiderKey = String(S.riderId).trim();
+        const myRiderUpper = myRiderKey.toUpperCase();
+        const tripTypeKey = newTargetStatus === "Replacement Delivered"
+            ? "REPLACEMENT"
+            : (newTargetStatus === "Picked Up Successfully" ? "RETURN_PICKUP" : "DELIVERY");
+        const ordIsVerifiedPrepaid = isOrderVerifiedPrepaid(targetedOrder);
+        const ordIsRefunded = (targetedOrder.paymentStatus === "REFUNDED" || !!targetedOrder.refundTxnId);
+        let ordGrandForTrip = parseFloat(targetedOrder.grandTotal || targetedOrder.totalPrice || targetedOrder.price || 0) || 0;
+        if (ordGrandForTrip <= 0 && targetedOrder.items && Array.isArray(targetedOrder.items)) {
+            targetedOrder.items.forEach(it => { ordGrandForTrip += parseFloat(it.price || 0) * (parseInt(it.qty || it.quantity || 1, 10) || 1); });
+        }
+        const tripIsCod = (tripTypeKey === "DELIVERY") && !ordIsVerifiedPrepaid && !ordIsRefunded;
+        const tripRecord = {
+            tripType: tripTypeKey,
+            riderId: myRiderUpper,
+            fee: singleTripFee,
+            weight: pWeight,
+            orderId: targetedOrder.orderId || S.processingOrderKey,
+            orderKey: S.processingOrderKey,
+            status: newTargetStatus,
+            isCod: tripIsCod,
+            codAmount: tripIsCod ? riderFromPaise(riderToPaise(ordGrandForTrip)) : 0,
+            codHandedOver: tripIsCod ? (targetedOrder.cashHandedOverToAdmin === true) : true,
+            completedAt: nowTs
+        };
 
         const policyDays = parseInt(window.__riderGlobalPolicyDays || 7, 10) || 7;
         const policyMs = policyDays * 24 * 60 * 60 * 1000;
         const existingSnap = (targetedOrder.settlementSnapshot && typeof targetedOrder.settlementSnapshot === "object")
             ? targetedOrder.settlementSnapshot
             : null;
+        const existingTrips = (targetedOrder.riderTrips && typeof targetedOrder.riderTrips === "object")
+            ? targetedOrder.riderTrips
+            : {};
 
         const otpOrderPatch = {
             status: newTargetStatus,
             lastUpdated: nowTs,
             deliveredByRider: true,
-            deliveredRiderId: String(S.riderId).trim().toUpperCase(),
-            riderEarningSnapshot: {
-                fee: lockedRiderFee,
+            [`riderTrips/${tripTypeKey}`]: tripRecord
+        };
+
+        // Lock Trip 1 permanently! Never overwrite Trip 1's deliveredRiderId when another rider completes Trip 2!
+        if (tripTypeKey === "DELIVERY") {
+            otpOrderPatch.deliveredRiderId = myRiderUpper;
+            otpOrderPatch.riderEarningSnapshot = {
+                fee: singleTripFee,
                 weight: pWeight,
                 status: newTargetStatus,
-                riderId: String(S.riderId).trim().toUpperCase(),
+                riderId: myRiderUpper,
                 lockedAt: nowTs
+            };
+        } else {
+            // Preserve legacy Trip 1 if it wasn't recorded in riderTrips yet
+            if (!existingTrips.DELIVERY && targetedOrder.deliveredRiderId) {
+                const origRiderUp = String(targetedOrder.deliveredRiderId).trim().toUpperCase();
+                const origFeeVal = (targetedOrder.riderEarningSnapshot && Number(targetedOrder.riderEarningSnapshot.fee || 0) > 0 && targetedOrder.riderEarningSnapshot.status === "Delivered")
+                    ? riderFromPaise(riderToPaise(targetedOrder.riderEarningSnapshot.fee))
+                    : singleTripFee;
+                otpOrderPatch["riderTrips/DELIVERY"] = {
+                    tripType: "DELIVERY",
+                    riderId: origRiderUp,
+                    fee: origFeeVal,
+                    weight: pWeight,
+                    orderId: targetedOrder.orderId || S.processingOrderKey,
+                    orderKey: S.processingOrderKey,
+                    status: "Delivered",
+                    completedAt: Number(targetedOrder.deliveredAt || targetedOrder.timestamp || nowTs)
+                };
             }
-        };
+            if (tripTypeKey === "REPLACEMENT") otpOrderPatch.replacementRiderId = myRiderUpper;
+            if (tripTypeKey === "RETURN_PICKUP") otpOrderPatch.returnPickupRiderId = myRiderUpper;
+        }
 
         if (newTargetStatus === "Picked Up Successfully") {
             // Return Pickup Completed: IMMEDIATELY clear Hold Wallet escrow & flag return penalty!
@@ -1333,8 +1492,8 @@ window.executeFinalSecureDeliverySubmit = function() {
                 otpOrderPatch.returnPenaltyAmount = riderFromPaise(delivP + pickP);
             }
         } else if (newTargetStatus === "Replacement Delivered") {
-            // Replacement Delivered: deduct 2nd delivery fee from 1st net payout (no 2nd comm) & restart 7-day Hold timer!
-            otpOrderPatch.deliveredAt = nowTs;
+            // Replacement Delivered: preserve original deliveredAt, update replacementDeliveredAt & restart 7-day Hold timer!
+            if (!targetedOrder.deliveredAt) otpOrderPatch.deliveredAt = nowTs;
             otpOrderPatch.replacementDeliveredAt = nowTs;
             otpOrderPatch.earlyReleasedByAdmin = false;
             if (existingSnap && existingSnap.netPayout !== undefined) {
@@ -1371,6 +1530,10 @@ window.executeFinalSecureDeliverySubmit = function() {
         }
 
         update(ref(db, `orders/${S.processingOrderKey}`), otpOrderPatch).then(() => {
+            // Permanently save this rider's trip inside riders/{riderId}/tripLedger so reassignment can NEVER erase earnings!
+            update(ref(db, `riders/${myRiderKey}/tripLedger`), {
+                [`${S.processingOrderKey}_${tripTypeKey}`]: tripRecord
+            }).catch(() => {});
             playPaymentSuccessChime();
             alert(successMessage);
             window.closeSecureOtpModal();
