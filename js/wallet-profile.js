@@ -365,7 +365,7 @@ export function renderWalletLedgerHistory() {
                             <span class="text-[8px] px-1.5 py-0.5 rounded font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">CREDITED</span>
                         </div>
                     </div>
-                    <div class="dropdown-content bg-slate-950/90 border-t border-emerald-500/20 px-3 py-2 space-y-1">
+                    <div class="dropdown-content hidden bg-slate-950/90 border-t border-emerald-500/20 px-3 py-2 space-y-1">
                         <p class="text-[10px] font-sans text-slate-400"><i class="fa-solid fa-calendar-days mr-1 text-[9px]"></i> <strong>তারিখ:</strong> ${bDateStr} (${bTimeStr})</p>
                         <p class="text-[10px] font-sans text-emerald-300"><i class="fa-solid fa-shield-check mr-1 text-[9px]"></i> অ্যাডমিন থেকে সরাসরি আপনার Net Earnings ওয়ালেটে যোগ করা হয়েছে।</p>
                     </div>
@@ -421,7 +421,7 @@ export function renderWalletLedgerHistory() {
                         <span class="text-[8px] px-1 py-0.5 rounded font-bold uppercase ${badgeStyle}">${escapeWalletHtml(currentPayoutStatus)}</span>
                     </div>
                 </div>
-                <div class="dropdown-content bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 space-y-1.5">
+                <div class="dropdown-content hidden bg-slate-950/90 border-t border-slate-900/60 px-3 py-2 space-y-1.5">
                     <div class="text-[10px] font-sans text-slate-400 border-b border-slate-900/40 pb-1 flex flex-col gap-0.5">
                         <p><i class="fa-solid fa-calendar-days mr-1 text-[9px]"></i> <strong>তারিখ:</strong> ${formattedDateStr}</p>
                         <p><i class="fa-solid fa-clock mr-1 text-[9px]"></i> <strong>সময়:</strong> ${formattedTimeStr}</p>
