@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="shortcut icon" type="image/png" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092720/icon-192.png">
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/uqeytcj8/image/upload/v1798092721/icon-512.png">
-    <link rel="manifest" href="./manifest.json?v=44">
+    <link rel="manifest" href="./manifest.json?v=45">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,12 +19,12 @@
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <link rel="stylesheet" href="css/rider.css?v=44">
+    <link rel="stylesheet" href="css/rider.css?v=45">
     <script type="importmap">
     {
         "imports": {
-            "./js/core.js": "./js/core.js?v=44",
-            "./js/tasks.js": "./js/tasks.js?v=44"
+            "./js/core.js": "./js/core.js?v=45",
+            "./js/tasks.js": "./js/tasks.js?v=45"
         }
     }
     </script>
@@ -164,22 +164,22 @@
                     </div>
                 </div>
 
-                <div id="dailyIncentiveBannerBox" class="bg-purple-950/40 border border-purple-900/50 p-1.5 rounded-xl mb-3 text-[9px] font-mono text-purple-300 text-center flex items-center justify-between gap-2 px-3">
-                    <span id="dailyIncentiveTitleText" class="truncate text-left">🎁 <strong>Daily Incentive:</strong> 15 Deliveries</span>
-                    <span id="incentiveStatusBadge" class="shrink-0 text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">₹50 Bonus Lock</span>
+                <div id="dailyIncentiveBannerBox" class="bg-purple-950/40 border border-purple-900/50 py-2 px-3 rounded-xl mb-3 text-[9.5px] font-mono text-purple-300 flex items-center justify-between flex-wrap gap-1.5">
+                    <span id="dailyIncentiveTitleText" class="text-left leading-snug">🎁 <strong>Daily Incentive:</strong> 15 Deliv</span>
+                    <span id="incentiveStatusBadge" class="shrink-0 text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/25">₹50 Bonus Lock</span>
                 </div>
 
                 <div class="grid grid-cols-3 gap-2 text-center">
-                    <div class="bg-slate-950/40 border border-slate-900 rounded-xl p-2">
-                        <p class="text-[8px] text-slate-500 uppercase font-bold" data-i18n="stat_assigned">Assigned</p>
+                    <div onclick="switchRiderPanelScreen('tasks', document.querySelectorAll('.rider-nav-btn')[0])" class="bg-slate-950/40 border border-slate-900 hover:border-purple-500/40 rounded-xl p-2 cursor-pointer transition">
+                        <p class="text-[8px] text-slate-400 uppercase font-bold">New Tasks</p>
                         <h4 id="boardStatAssigned" class="text-sm font-mono font-black text-slate-200 mt-0.5">0</h4>
                     </div>
-                    <div class="bg-slate-950/40 border border-slate-900 rounded-xl p-2">
-                        <p class="text-[8px] text-slate-500 uppercase font-bold" data-i18n="stat_in_transit">In Transit</p>
+                    <div onclick="switchRiderPanelScreen('activeJob', document.querySelectorAll('.rider-nav-btn')[1])" class="bg-slate-950/40 border border-slate-900 hover:border-amber-500/40 rounded-xl p-2 cursor-pointer transition">
+                        <p class="text-[8px] text-slate-400 uppercase font-bold" data-i18n="stat_in_transit">In Transit</p>
                         <h4 id="boardStatTransit" class="text-sm font-mono font-black text-amber-400 mt-0.5">0</h4>
                     </div>
-                    <div class="bg-emerald-950/10 border border-emerald-900/20 rounded-xl p-2">
-                        <p class="text-[8px] text-emerald-500 uppercase font-bold" data-i18n="stat_successful">Successful</p>
+                    <div onclick="switchRiderPanelScreen('history', null)" class="bg-emerald-950/15 border border-emerald-900/30 hover:border-emerald-500/40 rounded-xl p-2 cursor-pointer transition">
+                        <p class="text-[8px] text-emerald-400 uppercase font-bold">Today Done</p>
                         <h4 id="boardStatDelivered" class="text-sm font-mono font-black text-emerald-400 mt-0.5">0</h4>
                     </div>
                 </div>
@@ -189,18 +189,21 @@
         <main class="p-4" id="riderMainContainer">
 
             <!-- 📋 TASK LIST VIEW -->
-            <div id="tasksView" class="rider-screen space-y-4">
-                <div class="flex justify-between items-center pl-1 gap-2">
-                    <h2 class="text-xs font-black text-amber-400 uppercase tracking-wider truncate"><i class="fa-solid fa-bell animate-pulse mr-1"></i> <span data-i18n="hdr_task_queue">Assigned Task Queue</span></h2>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button onclick="openBarcodeScannerModal('PICKUP')" class="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+            <div id="tasksView" class="rider-screen space-y-3.5">
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center gap-2 pl-1">
+                        <h2 class="text-xs font-black text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-solid fa-bell animate-pulse"></i> <span data-i18n="hdr_task_queue">Assigned Task Queue</span></h2>
+                        <button onclick="switchRiderPanelScreen('history', null)" class="shrink-0 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1.5 cursor-pointer">
+                            <i class="fa-solid fa-clock-rotate-left text-purple-400 text-[10px]"></i>
+                            <span>History (<span id="riderLifetimeHistoryBadge" class="text-emerald-400 font-mono">0</span>)</span>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="openBarcodeScannerModal('PICKUP')" class="bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 py-2 px-3 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm">
                             <i class="fa-solid fa-qrcode"></i> <span data-i18n="btn_scan_pickup">Scan Pickup</span>
                         </button>
-                        <button onclick="openBarcodeScannerModal('DELIVERY')" class="bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
+                        <button onclick="openBarcodeScannerModal('DELIVERY')" class="bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/35 py-2 px-3 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm">
                             <i class="fa-solid fa-camera"></i> <span data-i18n="btn_scan_delivery">Scan Delivery</span>
-                        </button>
-                        <button onclick="switchRiderPanelScreen('history', null)" class="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-1 rounded-xl text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
-                            <i class="fa-solid fa-clock-rotate-left text-[9px]"></i>
                         </button>
                     </div>
                 </div>
@@ -564,8 +567,8 @@
         }
     </script>
 
-    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v43 — Dynamic Admin Task & Offer + Banking Wallet) -->
-    <script type="module" src="js/tasks.js?v=44"></script>
-    <script type="module" src="js/wallet-profile.js?v=44"></script>
+    <!-- MODULAR ES6 RIDER STUDIO ENGINE (v45 — Exact Board Counters + Clean History Accordions) -->
+    <script type="module" src="js/tasks.js?v=45"></script>
+    <script type="module" src="js/wallet-profile.js?v=45"></script>
 </body>
 </html>
