@@ -99,12 +99,30 @@ window.executeMaskedPrivacyCallRouter = function(orderId, realPhoneNumber) {
     window.location.href = `tel:${clean}`;
 };
 
+function openRiderWhatsAppSafe(phoneDigits, messageText) {
+    const cleanPhone = String(phoneDigits || "").replace(/\D/g, "");
+    const encMsg = encodeURIComponent(String(messageText || ""));
+    const waWebUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encMsg}` : `https://wa.me/?text=${encMsg}`;
+    const waNativeUrl = cleanPhone ? `whatsapp://send?phone=${cleanPhone}&text=${encMsg}` : `whatsapp://send?text=${encMsg}`;
+    const isNativeOrMobile = /Android|iPhone|iPad|iPod|wv/i.test(navigator.userAgent || "") || Boolean(window.Capacitor);
+    if (isNativeOrMobile) {
+        try {
+            window.location.href = waNativeUrl;
+            setTimeout(() => {
+                if (document.hasFocus()) window.location.href = waWebUrl;
+            }, 1100);
+            return;
+        } catch (e) {}
+    }
+    const opened = window.open(waWebUrl, "_blank", "noopener,noreferrer");
+    if (!opened) window.location.href = waWebUrl;
+}
+
 window.sendWhatsAppOutreachMessage = function(realPhoneNumber, orderId) {
     let clean = String(realPhoneNumber || "").replace(/\D/g, "");
     if (clean.length === 10) clean = "91" + clean;
     if (!clean) return alert("❌ কাস্টমারের হোয়াটসঅ্যাপ নম্বর নেই!");
-    const text = encodeURIComponent(`Hello! 5 Star Bazaar Express Rider is on the way / at your location for Order #${orderId}. Please receive your package.`);
-    window.open(`https://wa.me/${clean}?text=${text}`, "_blank");
+    openRiderWhatsAppSafe(clean, `Hello! 5 Star Bazaar Express Rider is on the way / at your location for Order #${orderId}. Please receive your package.`);
 };
 
 window.toggleWalletAccordionItemDisplay = function(wrapperEl) {
@@ -143,7 +161,7 @@ function buildApprovedSpotPayUrl(merchantOrderId, baseOrderId, orderKey, amount,
         orderId: String(merchantOrderId || "").trim(),
         origOrderId: String(baseOrderId || "").trim(),
         orderKey: String(orderKey || "").trim(),
-        amount: String(Math.round(parseFloat(amount || 0))),
+        amount: String(Number(parseFloat(amount || 0).toFixed(2))),
         phone: String(customerPhone || "").replace(/\D/g, "").slice(-10)
     });
     return `${PHONEPE_API_PRIMARY}/api/spotPay?${params.toString()}`;
@@ -278,28 +296,51 @@ window.recheckPhonePeCodStatusNow = async function(isSilentPoll = false) {
     }
 
     try {
-        const targetMerchantOrderId = S.activeQrMerchantOrderId || S.activeQrOrderId;
-        // Server-side Admin SDK verification (queries PhonePe status & writes SUCCESS to DB securely)
-        const res = await fetch(RIDER_API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                action: "verifyCodPhonePePayment",
-                orderId: targetMerchantOrderId,
-                originalOrderId: S.activeQrOrderId,
-                orderKey: S.activeQrOrderKey,
-                riderId: S.riderId
-            })
-        });
-        const data = await res.json().catch(() => ({}));
+        const candidateIds = Array.from(new Set(
+            [S.activeQrMerchantOrderId, ...(Array.isArray(S.activeQrAttemptIds) ? S.activeQrAttemptIds : [])]
+                .map(x => String(x || "").trim())
+                .filter(Boolean)
+        )).slice(0, 6);
+        if (candidateIds.length === 0) candidateIds.push(S.activeQrOrderId);
 
-        if (data.success && data.verified === true) {
-            renderPhonePeVerifiedSuccessState(data.transactionId || targetMerchantOrderId);
-            return;
+        let lastStatusText = "";
+        for (const candOrderId of candidateIds) {
+            // 1. Primary: Rider Server-side Admin SDK verification
+            try {
+                const res = await fetch(RIDER_API_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        action: "verifyCodPhonePePayment",
+                        orderId: candOrderId,
+                        originalOrderId: S.activeQrOrderId,
+                        orderKey: S.activeQrOrderKey,
+                        riderId: S.riderId
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (data.success && data.verified === true) {
+                    renderPhonePeVerifiedSuccessState(data.transactionId || candOrderId);
+                    return;
+                }
+                if (data.status) lastStatusText = data.status;
+            } catch (primaryErr) {}
+
+            // 2. Fallback: Direct 5starbazaar.in PhonePe Status API (instant Admin SDK sync if Rider API fails)
+            try {
+                const stUrl = `${PHONEPE_API_PRIMARY}/api/checkPhonePeStatus?orderId=${encodeURIComponent(candOrderId)}&orderKey=${encodeURIComponent(S.activeQrOrderKey)}&codToPrepaid=1`;
+                const fbRes = await fetch(stUrl, { cache: "no-store" });
+                const fbData = await fbRes.json().catch(() => ({}));
+                if (fbData.success && (fbData.status === "PAYMENT_SUCCESS" || fbData.rawState === "COMPLETED")) {
+                    renderPhonePeVerifiedSuccessState(fbData.transactionId || candOrderId);
+                    return;
+                }
+                if (!lastStatusText && fbData.status) lastStatusText = fbData.status;
+            } catch (fallbackErr) {}
         }
 
         if (!isSilentPoll && statusBox) {
-            const stateTxt = data.status ? ` (${data.status})` : "";
+            const stateTxt = lastStatusText ? ` (${lastStatusText})` : "";
             statusBox.innerHTML = `<span class="text-amber-400 font-bold"><i class="fa-solid fa-clock mr-1"></i> ⏳ পেমেন্ট এখনো কনফার্ম হয়নি${stateTxt}। কাস্টমার পেমেন্ট করলে অটো সাকসেস হবে।</span>`;
         }
     } catch (e) {
@@ -330,6 +371,8 @@ window.sharePhonePePaymentLinkWhatsApp = function() {
     );
 
     S.activeQrMerchantOrderId = freshMerchantOrderId;
+    if (!Array.isArray(S.activeQrAttemptIds)) S.activeQrAttemptIds = [];
+    if (!S.activeQrAttemptIds.includes(freshMerchantOrderId)) S.activeQrAttemptIds.unshift(freshMerchantOrderId);
     S.activeQrPaymentUrl = spotPayUrl;
     bindSpotPaymentAttemptListener(freshMerchantOrderId, mySession);
 
@@ -340,12 +383,7 @@ window.sharePhonePePaymentLinkWhatsApp = function() {
     let clean = String(S.activeQrPhone || "").replace(/\D/g, "");
     if (clean.length === 10) clean = "91" + clean;
     const msg = `5 Star Bazaar — Order #${S.activeQrOrderId}\nAmount: ₹${parseFloat(S.activeQrAmount || 0).toFixed(2)}\n\nComplete your secure PhonePe / UPI payment using our official 5 Star Bazaar link:\n${spotPayUrl}`;
-    const waUrl = clean ? `https://wa.me/${clean}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-
-    const opened = window.open(waUrl, "_blank", "noopener,noreferrer");
-    if (!opened) {
-        window.location.href = waUrl;
-    }
+    openRiderWhatsAppSafe(clean, msg);
 };
 
 // রাইডারের ফোনেই 5starbazaar.in/api/spotPay হয়ে PhonePe-র অফিশিয়াল Dynamic QR পেজ খুলবে (কোনো রাইডার ডোমেইন লিক ছাড়া!)
@@ -364,6 +402,8 @@ window.openOfficialPhonePeCheckoutPage = function() {
     );
 
     S.activeQrMerchantOrderId = freshMerchantOrderId;
+    if (!Array.isArray(S.activeQrAttemptIds)) S.activeQrAttemptIds = [];
+    if (!S.activeQrAttemptIds.includes(freshMerchantOrderId)) S.activeQrAttemptIds.unshift(freshMerchantOrderId);
     S.activeQrPaymentUrl = spotPayUrl;
     bindSpotPaymentAttemptListener(freshMerchantOrderId, mySession);
 
@@ -404,6 +444,7 @@ window.openDynamicUpiQrGeneratorModal = function(orderKey, orderId, amount) {
     S.activeQrOrderKey = orderKey;
     S.activeQrOrderId = cleanOrderId;
     S.activeQrMerchantOrderId = merchantOrderId;
+    S.activeQrAttemptIds = [merchantOrderId];
     S.activeQrAmount = amtNum;
     S.activeQrPaymentUrl = spotPayUrl;
     S.activeQrIsDirectUpi = false;
