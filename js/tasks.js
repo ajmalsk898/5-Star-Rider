@@ -87,6 +87,13 @@ window.executeAppActionAcceptanceRouter = function(orderKey, statusTarget) {
     }
 
     const patch = { status: statusTarget, lastUpdated: Date.now() };
+    if (S.profile && typeof S.profile === "object") {
+        if (S.profile.name) patch.riderName = String(S.profile.name).trim();
+        if (S.profile.phone) patch.riderPhone = String(S.profile.phone).trim();
+        if (S.profile.vehicleNumber) patch.riderVehicle = String(S.profile.vehicleNumber).trim();
+        const rPhoto = String(S.profile.photoUrl || S.profile.passportPhoto || S.profile.avatarUrl || "").trim();
+        if (rPhoto) patch.riderPhotoUrl = rPhoto;
+    }
     if (statusTarget === "Out For Delivery" || statusTarget === "Replace Out for Delivery") {
         patch.pickedUpFromSellerAt = Date.now();
     }
@@ -692,11 +699,19 @@ function processContinuousParcelPickup(scannedId) {
         if (curSt.includes("Replace")) nextSt = "Replace Out for Delivery";
         else if (curSt.includes("Return")) nextSt = "Out for Pickup";
 
-        update(ref(db, `orders/${matchedKey}`), {
+        const pickupPatch = {
             status: nextSt,
             pickedUpFromSellerAt: Date.now(),
             lastUpdated: Date.now()
-        }).then(() => {
+        };
+        if (S.profile && typeof S.profile === "object") {
+            if (S.profile.name) pickupPatch.riderName = String(S.profile.name).trim();
+            if (S.profile.phone) pickupPatch.riderPhone = String(S.profile.phone).trim();
+            if (S.profile.vehicleNumber) pickupPatch.riderVehicle = String(S.profile.vehicleNumber).trim();
+            const rPhoto = String(S.profile.photoUrl || S.profile.passportPhoto || S.profile.avatarUrl || "").trim();
+            if (rPhoto) pickupPatch.riderPhotoUrl = rPhoto;
+        }
+        update(ref(db, `orders/${matchedKey}`), pickupPatch).then(() => {
             alert(`🟢 Order #${scannedId} Pickup Verified! Status: ${nextSt}`);
         }).catch((err) => {
             alert("❌ Database update failed: " + err.message);
